@@ -1866,9 +1866,23 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				} else {
 					t.recordTraceStep(s)
 				}
-				if cu, ok := stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow); ok && !emptyStep(s) {
-					if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
-						log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
+				if !emptyStep(s) {
+					var cu any
+					var ok bool
+					if acpHost != nil {
+						if r, isReader := acpHost.(acpContextUsedReader); isReader && p.ContextWindow != nil && *p.ContextWindow > 0 {
+							if used := r.TurnContextUsed(p.ThreadID, p.ProviderID); used > 0 {
+								cu, ok = contextUsageUpdate(p.ThreadID, float64(used), *p.ContextWindow), true
+							}
+						}
+					}
+					if !ok {
+						cu, ok = stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow)
+					}
+					if ok {
+						if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
+							log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
+						}
 					}
 				}
 				if p.IsGeminiTextModel && slices.ContainsFunc(s.ToolCalls(), func(tc ai.StreamPart) bool { return tc.ToolName == attemptCompletionTool }) {
@@ -2461,6 +2475,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		t.mu.Unlock()
 		if t.p.StickyTools && t.p.InitialActiveTools != nil {
 			out.LoadedTools = turnLoadedTools(*t.p.InitialActiveTools, activated, t.p.Tools)
+		}
+		if acpHost != nil {
+			if r, isReader := acpHost.(acpContextUsedReader); isReader {
+				out.ACPContextTokens = r.TurnContextUsed(p.ThreadID, p.ProviderID)
+			}
 		}
 		if notification != "" {
 			n := notification

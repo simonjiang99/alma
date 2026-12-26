@@ -142,6 +142,7 @@ type rig struct {
 	sendErr  atomic.Bool
 	lead     *atomic.Value // the commander's state; nil: not watched
 	pushes   [][2]string
+	threads  []string // the projects chats were started in
 	costs    map[string]float64
 	local    *jsonx.Object
 	svc      *Service
@@ -172,7 +173,13 @@ func (r *rig) open(name string) *Service {
 		},
 		InstalledAgents: func(context.Context) ([]string, error) { return []string{"claude", "codex"}, nil },
 		Computers:       func(context.Context) ([]HostComputer, error) { return nil, nil },
-		CreateThread:    func(context.Context, string, string, string, string) (string, error) { return "T1", nil },
+		CreateThread: func(_ context.Context, _, projectID, _, _ string) (string, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.threads = append(r.threads, projectID)
+			return "T1", nil
+		},
+		ProjectForFolder: func(_ context.Context, folder string) string { return "of:" + filepath.Base(folder) },
 		SendAlma: func(_ context.Context, threadID, text, _, _ string) (int, any) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -1563,5 +1570,126 @@ func TestUnitEffortIsKeptAndSpawned(t *testing.T) {
 	r.mu.Unlock()
 	if jsonx.ToString(b.Val("effort")) != "high" || jsonx.ToString(b.Val("model")) != "gpt-5" || jsonx.ToString(b.Val("agent")) != "codex" {
 		t.Fatalf("spawn body effort=%v model=%v agent=%v", b.Val("effort"), b.Val("model"), b.Val("agent"))
+	}
+}
+
+// A squad of a folder that is no project: its Alma members work in the
+// folder's project, not in the default workspace (X: @Gordo_Cheung).
+func TestAlmaMembersInTheFoldersProject(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	dir := filepath.Join(r.dir, "notes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		at   *jsonx.Object
+		want string
+	}{{obj("projectId", "p1"), "p1"}, {obj("cwd", dir), "of:notes"}} {
+		s := r.scaffold(c.at)
+		if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "orders", obj("confirmBrief", false))); err != nil {
+			t.Fatal(err)
+		}
+		for _, sl := range list(at(s, "slots")) {
+			if _, err := r.svc.UpdateUnit(obj("unit", at(sl, "unitId"), "agent", "alma")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		v, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Ship it"))
+		d := must(t, v, err)
+		r.mu.Lock()
+		got := r.threads
+		r.threads = nil
+		r.mu.Unlock()
+		if len(got) != 1 || got[0] != c.want {
+			t.Fatalf("the commander's chat is in %q, want %q", got, c.want)
+		}
+		scout := ""
+		for _, m := range list(at(d, "op.members")) {
+			if at(m, "role") == "sco" {
+				scout, _ = at(m, "callsign").(string)
+			}
+		}
+		if _, err := r.svc.Spawn(ctx, obj("op", at(d, "op.id"), "callsign", scout, "text", "Look around")); err != nil {
+			t.Fatal(err)
+		}
+		r.mu.Lock()
+		sent := r.spawned[len(r.spawned)-1]
+		r.mu.Unlock()
+		if sent.Val("agent") != "alma" || sent.Val("projectId") != c.want {
+			t.Fatalf("the member started as %v in %v, want %q", sent.Val("agent"), sent.Val("projectId"), c.want)
+		}
+	}
+}
+
+func TestOpencodeAgentInRecruitUpdateScaffoldAndSpawn(t *testing.T) {
+	r := newRig(t)
+	h := r.svc.host
+	h.InstalledAgents = func(context.Context) ([]string, error) { return []string{"omp", "opencode"}, nil }
+	s2 := New(Options{File: filepath.Join(r.dir, "opencode.json"), Host: h, Now: r.now.Load, Tick: time.Hour, Kill: noKill, Git: noGit})
+	t.Cleanup(s2.Stop)
+
+	rv, err := s2.Recruit(obj("role", "eng", "agent", "opencode", "callsign", "omega", "model", "anthropic/claude-sonnet-5-5"))
+	if err != nil {
+		t.Fatalf("recruit opencode: %v", err)
+	}
+	u := js(t, rv)
+	if at(u, "agent") != "opencode" || at(u, "model") != "anthropic/claude-sonnet-5-5" {
+		t.Fatalf("recruited unit = %v", u)
+	}
+
+	if _, err := s2.UpdateUnit(obj("unit", "omega", "agent", "claude", "effort", "high")); err != nil {
+		t.Fatalf("switch omega to claude: %v", err)
+	}
+	uv, err := s2.UpdateUnit(obj("unit", "omega", "agent", "opencode"))
+	if err != nil {
+		t.Fatalf("switch omega back to opencode: %v", err)
+	}
+	if uu := js(t, uv); at(uu, "agent") != "opencode" || at(uu, "effort") != nil {
+		t.Fatalf("updated unit = %v", uu)
+	}
+
+	sv, err := s2.Scaffold(context.Background(), obj("projectId", "p1", "template", "light"))
+	sq := must(t, sv, err)
+	if got := jstr(at(sq, "scaffold.scan.agents")); got != `["omp","opencode"]` {
+		t.Fatalf("scan.agents = %s, want [\"omp\",\"opencode\"]", got)
+	}
+	var rev string
+	for _, sl := range list(at(sq, "slots")) {
+		if at(sl, "unit.role") == "rev" {
+			rev = at(sl, "unit.callsign").(string)
+			if at(sl, "unit.agent") != "opencode" {
+				t.Fatalf("reviewer agent = %v, want opencode", at(sl, "unit.agent"))
+			}
+		}
+	}
+	if rev == "" {
+		t.Fatal("missing reviewer slot")
+	}
+
+	if _, err := s2.UpdateSquad(obj("squad", at(sq, "id"), "orders", obj("confirmBrief", false))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.UpdateUnit(obj("unit", rev, "model", "openai/gpt-5")); err != nil {
+		t.Fatal(err)
+	}
+	dv, err := s2.Deploy(context.Background(), obj("squad", at(sq, "id"), "task", "Review patch", "lead", "herdr:hc:t1", "self", true))
+	d := must(t, dv, err)
+	if brief, _ := at(d, "brief").(string); !strings.Contains(brief, "OpenCode · openai/gpt-5") {
+		t.Fatalf("brief missing OpenCode label:\n%s", brief)
+	}
+	opID := at(d, "op.id")
+	plan := obj("rounds", arr(obj("title", "R1", "tasks", arr(obj("callsign", rev, "what", "review")))))
+	if _, err := s2.Plan(obj("op", opID, "plan", plan)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.Spawn(context.Background(), obj("op", opID, "callsign", rev, "text", "review")); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	b := r.spawned[len(r.spawned)-1]
+	r.mu.Unlock()
+	if jsonx.ToString(b.Val("agent")) != "opencode" || jsonx.ToString(b.Val("model")) != "openai/gpt-5" || b.Has("effort") {
+		t.Fatalf("spawn body agent=%v model=%v effort=%v", b.Val("agent"), b.Val("model"), b.Val("effort"))
 	}
 }

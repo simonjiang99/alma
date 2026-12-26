@@ -164,20 +164,30 @@ internal fun ChatRowFrame(
         val starred = app.isFavorited(t)
         SwipeRow(
             leading = listOfNotNull(
-                if (unread) SwipeAction("Mark as Read", "checkmark.message", Theme.Swipe.neutral) { Haptics.selection(); app.markReadHere(t.id) } else null,
-                SwipeAction(if (starred) "Unfavorite" else "Favorite", if (starred) "star.slash" else "star", Theme.Swipe.pin) {
+                if (unread) SwipeAction("Mark as Read", "checkmark.message", Theme.Swipe.neutral, stays = true) { Haptics.selection(); app.markReadHere(t.id) } else null,
+                SwipeAction(if (starred) "Unfavorite" else "Favorite", if (starred) "star.slash" else "star", Theme.Swipe.pin, stays = true) {
                     Haptics.selection(); app.scope.launch { app.toggleFavorite(t) }
                 },
             ),
-            trailing = listOf(SwipeAction("Delete", "trash", Theme.Swipe.destructive) {
-                Haptics.impact(Haptics.Impact.Medium); app.scope.launch { app.deleteThread(t.id) }
-            }),
-            // A chat is deleted by tapping Delete, never by the swipe alone.
-            fullSwipe = false,
+            trailing = listOfNotNull(
+                // Swiped all the way, an archived chat comes back, as on iOS.
+                if (!a.gtdLayout && t.isArchived) SwipeAction("Unarchive", "tray", Theme.Swipe.pin) {
+                    Haptics.selection(); app.scope.launch { app.unarchiveThread(t.id) }
+                } else null,
+                SwipeAction("Delete", "trash", Theme.Swipe.destructive) {
+                    Haptics.impact(Haptics.Impact.Medium); app.undoDelete.delete(setOf(t.id))
+                },
+            ),
         ) { row { Haptics.impact(Haptics.Impact.Medium); menu = true } }
         val online = app.status.isOnline
-        val busy = t.isGenerating || app.hasActiveSubagent(t.id)
-        IosContextMenu(menu, { menu = false }, listOfNotNull(
+        // Read only for a menu on its way: every row would draw again at each
+        // chat's update (postmortem/414).
+        val opening = menu || anchor.nearing
+        val busy = opening && app.archiveBlocked(t)
+        val pickedIds = a.picking?.takeIf { t.id in it }
+        IosContextMenu(menu, { menu = false }, if (pickedIds != null && a.picked != null) {
+            if (opening) a.picked.menu(app.threads.filter { it.id in pickedIds }) else emptyList()
+        } else listOfNotNull(
             MenuItem("Rename", "pencil", enabled = online) { a.rename(t) },
             if (unread) MenuItem("Mark as Read", "checkmark.message") { app.markReadHere(t.id) } else null,
             MenuItem("Copy Reference", "at") { a.copyReference(t) },
@@ -191,7 +201,7 @@ internal fun ChatRowFrame(
             if (!a.gtdLayout && !t.isArchived && !busy) MenuItem("Archive", "archivebox", enabled = online) { app.scope.launch { app.archiveThread(t.id) } } else null,
             MenuItem(if (starred) "Unfavorite" else "Favorite", if (starred) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
             if (a.picking == null && a.pick != null) MenuItem("Select", "checkmark.circle") { a.pick.invoke(t.id) } else null,
-            MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },
+            MenuItem("Delete", "trash", destructive = true) { app.undoDelete.delete(setOf(t.id)) },
         ), anchor, previewBackground = background, preview = preview)
     }
 }

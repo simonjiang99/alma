@@ -740,11 +740,12 @@ fun AgentsHomeView(
                 worktree = worktreeOn,
                 agent = agent,
                 launch = launch,
-                onFollowUpDraft = { paneID, followUp -> model.saveDraft(followUp, paneID) },
+                onFollowUpDraft = { paneID, followUp, blank -> model.saveDraft(followUp, paneID, blank) },
                 uploadData = { data, mime, name -> model.upload(data, mime, name, ws.id) },
                 uploadFile = { file, mime, name -> model.upload(file, mime, name, ws.id) },
                 loadCommands = agent?.let { kind -> { model.commands(ws, kind, cwd) } },
                 loadMentions = agent?.takeIf { AgentCommand.mentionSigil(it.raw) != null }?.let { kind -> { model.mentions(ws, kind, cwd) } },
+                loadPrompts = { model.prompts(ws) },
             ) { worktree, prompt, onStep ->
                 if (prompt != null) {
                     val perm = launch?.permissionMode ?: launch?.catalog?.defaultPermissionMode
@@ -1482,19 +1483,19 @@ fun AgentsHomeView(
                     val sr = sp.scheduledResume
                     val manual = sr?.isManualWakeOnly == true
                     listOf(
-                        SwipeAction(if (manual) "Wake Now" else "Resume Now", "arrow.clockwise", Sys.green) {
+                        SwipeAction(if (manual) "Wake Now" else "Resume Now", "arrow.clockwise", Sys.green, stays = true) {
                             scope.launch { runCatching { agents?.resumeNow(sp, sendPrompt = !manual) } }
                         },
-                        SwipeAction("Cancel Snooze", "xmark", Sys.indigo) {
+                        SwipeAction("Cancel Snooze", "xmark", Sys.indigo, stays = true) {
                             scope.launch { runCatching { agents?.cancelScheduledResume(sp) } }
                         },
                     )
                 } ?: if (later[tab.id] != null) {
-                    listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo) { setLater(tab, null) })
+                    listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo, stays = true) { setLater(tab, null) })
                 } else {
                     listOfNotNull(
-                        waiting?.let { w -> SwipeAction("Handled", "checkmark", Sys.green) { handle(w) } },
-                        SwipeAction("Later", "clock", Sys.indigo) { snoozing = tab },
+                        waiting?.let { w -> SwipeAction("Handled", "checkmark", Sys.green, stays = true) { handle(w) } },
+                        SwipeAction("Later", "clock", Sys.indigo, stays = true) { snoozing = tab },
                     )
                 },
                 prItems = if (pr != null && prModel != null) prMenuItems(pr, prModel, scope, uri) { merging = it } else emptyList(),

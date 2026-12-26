@@ -249,6 +249,84 @@ func TestClaudeAsksTheVendorOnlyWhenItMust(t *testing.T) {
 	}
 }
 
+func claudeConfFor(email string, at time.Time, used float64) string {
+	b, _ := json.Marshal(map[string]any{
+		"oauthAccount": map[string]any{"emailAddress": email, "organizationRole": "admin"},
+		"cachedUsageUtilization": map[string]any{"fetchedAtMs": at.UnixMilli(), "utilization": map[string]any{
+			"five_hour": map[string]any{"utilization": used, "resets_at": "2099-01-01T00:00:00.123456+00:00"},
+			"seven_day": map[string]any{"utilization": 61, "resets_at": "2099-01-03T00:00:00+00:00"},
+		}}})
+	return string(b)
+}
+
+func TestClaudeAccountsReadsExtraDirsLocally(t *testing.T) {
+	home, dirA, dirB, dirDup := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	now := time.Now()
+	write(t, filepath.Join(dirA, ".claude.json"), claudeConfFor("a@example.com", now.Add(-time.Minute), 12), now)
+	write(t, filepath.Join(dirB, ".claude.json"), claudeConfFor("b@example.com", now.Add(-2*time.Hour), 55), now.Add(-2*time.Hour))
+	write(t, filepath.Join(dirDup, ".claude.json"), claudeConfFor("A@example.com", now.Add(-3*time.Hour), 99), now.Add(-3*time.Hour))
+
+	asked := 0
+	src := ClaudeAccounts(
+		func() string { return home },
+		func() []string { return []string{dirA, dirB, dirDup, filepath.Join(home, "missing")} },
+		func() bool { return false },
+		func(context.Context) *jsonx.Object {
+			asked++
+			return nil
+		},
+	)
+	for _, refresh := range []bool{false, true} {
+		got, ok := src.Read(context.Background(), refresh)
+		if !ok || len(got) != 2 || asked != 0 {
+			t.Fatalf("refresh=%v: ok=%v asked=%d got=%+v", refresh, ok, asked, got)
+		}
+		if got[0].Account != "a@example.com" || got[0].Windows[0].Used != 12 || got[0].AsOf != "" {
+			t.Errorf("account A: %+v", got[0])
+		}
+		if got[1].Account != "b@example.com" || got[1].Windows[0].Used != 55 || got[1].AsOf == "" {
+			t.Errorf("account B: %+v", got[1])
+		}
+	}
+	if src.Due(now.Add(time.Minute)) || !src.Due(now.Add(-time.Minute)) {
+		t.Error("Due should track extra Claude account files")
+	}
+}
+
+// TestClaudeAccountsKeepsTheDefaultLogin: the default login's row stays when
+// the vendor gives no answer, and another account's use is no reason to ask
+// the vendor about it.
+func TestClaudeAccountsKeepsTheDefaultLogin(t *testing.T) {
+	home, dir, now := t.TempDir(), t.TempDir(), time.Now()
+	conf, other := filepath.Join(home, ".claude.json"), filepath.Join(dir, ".claude.json")
+	write(t, conf, claudeConf(now.Add(-time.Hour), 44), now.Add(-time.Minute))
+	write(t, other, claudeConfFor("b@example.com", now.Add(-time.Minute), 55), now.Add(-time.Minute))
+	asked, answer := 0, `{"fiveHour":{"utilization":7,"resetsAt":"2099-01-01T00:00:00Z"}}`
+	src := ClaudeAccounts(func() string { return home }, func() []string { return []string{dir} }, func() bool { return true },
+		func(context.Context) *jsonx.Object {
+			asked++
+			v, _ := jsonx.Parse([]byte(answer))
+			return obj(v)
+		})
+	check := func(when string, wantAsked int, wantDated bool) {
+		t.Helper()
+		got, ok := src.Read(context.Background(), false)
+		if !ok || len(got) != 2 || got[0].Account != "me@example.com" || got[0].Windows[0].Used != 7 || got[1].Account != "b@example.com" {
+			t.Fatalf("%s: ok=%v %+v", when, ok, got)
+		}
+		if asked != wantAsked || (got[0].AsOf != "") != wantDated {
+			t.Fatalf("%s: asked %d, dated %q", when, asked, got[0].AsOf)
+		}
+	}
+	check("both signed in", 1, false)
+	write(t, other, claudeConfFor("b@example.com", now, 56), now.Add(time.Minute))
+	check("only the other account was used", 1, false)
+	// The default login is used again, its note is gone and the vendor is silent.
+	answer = `{}`
+	write(t, conf, `{"oauthAccount":{"emailAddress":"me@example.com"}}`, now.Add(time.Minute))
+	check("no answer", 2, true)
+}
+
 // TestAgySignedInHasNoTokenFile: agy keeps its login in the system's keyring,
 // and a row that waited for the token file was shown on hardly any computer
 // (X: @Coffee12s).

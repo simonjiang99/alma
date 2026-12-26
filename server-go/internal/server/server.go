@@ -110,6 +110,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nettunnel"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/nodechild"
+	"github.com/yetone/alma/server-go/internal/ownports"
 	"github.com/yetone/alma/server-go/internal/people"
 	"github.com/yetone/alma/server-go/internal/persona"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -412,6 +413,7 @@ func NewSecret() string {
 // adds ALMA_GO_BRIDGE_SECRET.
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, Secret: NewSecret()}
+	ownports.Add(cfg.PublicPort)
 	cfg.Child.Env = append(cfg.Child.Env, "ALMA_GO_BRIDGE_SECRET="+s.Secret)
 	s.Registry = router.New(cfg.Routes)
 	cfg.Child.Env = mcpChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
@@ -1828,6 +1830,9 @@ func New(cfg Config) *Server {
 		}
 	}
 	ths.IdleGauge = s.idleGauge           // G23: g23_gauge.go
+	if s.ACP != nil {
+		ths.ACPLiveContext = s.ACP.LiveContextUsage
+	}
 	ths.IdleLoopWritten = s.loopWrittenGo // G50: g50_loops.go
 	ths.LoopsOwned = s.loopsOwned         // G208: g208_loopsown.go
 	ths.LoopDeferred = s.loopDeferred
@@ -2170,6 +2175,24 @@ func New(cfg Config) *Server {
 	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle
 	personalHost.Busy = func(id string) bool { return s.Threads != nil && s.Threads.Busy(id) }
+	personalHost.GoIsRecovering = func(id string) bool {
+		if s.Threads != nil && s.Threads.HasStopHold(id) {
+			s.recov.seedPending([]string{id})
+			return true
+		}
+		return s.recov.isPending(id)
+	}
+	s.Personal.OnNodeStartRecovery = func(ctx context.Context, ids []string) {
+		dropped := s.recov.setPending(ids)
+		if a := s.Personal.Current(); a != nil {
+			for _, id := range dropped {
+				a.FailUnrecoveredRun(ctx, id)
+			}
+		}
+	}
+	s.Personal.OnNodeRecoverySettled = func(_ context.Context, id string) {
+		s.recov.clearPending(id)
+	}
 	personalHost.OnPendingState = s.personalStateChanged
 	personalHost.OnStateChanged = s.macNotifyStateChanged
 	s.personalNoticesGo(personalHost, ths) // G167: g167_notices.go
@@ -2355,7 +2378,11 @@ func New(cfg Config) *Server {
 					push := func(ctx context.Context, typ string, data any) error {
 						return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
 					}
-					return ths.CronPost(ctx, threadID, text, meta, replyTo, cards, push, s.Threads.PushReplyNotify)
+					notify := func(_ context.Context, threadID, messageID string) error {
+						s.replyNotify(threadID, messageID, "")
+						return nil
+					}
+					return ths.CronPost(ctx, threadID, text, meta, replyTo, cards, push, notify)
 				}
 			}
 			s.Cron.GoOps = ops.Handle

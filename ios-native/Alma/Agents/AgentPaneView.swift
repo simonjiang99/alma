@@ -531,6 +531,7 @@ extension AgentPaneView {
             } close: {
                 appsShown = false
             }
+            .background(BarAnchor(button: "agentApps"))
             .presentationCompactAdaptation(.popover)
         }
         .onChange(of: appsShown) { _, shown in
@@ -1775,7 +1776,7 @@ private struct AgentChatView: View {
                         .transition(.floatUp)
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \(HerdrAccount.named($0.capitalized, on: pane.accountName))") } ?? String(localized: "Message"),
-                                  replies: replies, ships: ships,
+                                  replies: replies, ships: ships && app.settings.shows(.ship),
                                   focusRequest: composerFocus, quotes: $quotes, fileReference: $fileQuote,
                                   rewindable: rewindable, rewound: rewound,
                                   editing: $editing, resendFailure: resendFailure,
@@ -2083,7 +2084,7 @@ private struct AgentChatView: View {
                 outcome = .of(error)
             }
             if case .notSent(let reason) = outcome {
-                model.unsend(shown)
+                model.unsend(shown, back: true)
                 Haptics.notify(.error)
                 // The chat no longer holds it: it comes back into the field.
                 giveBack(text, because: reason)
@@ -2804,7 +2805,7 @@ private struct AgentChatView: View {
                     outcome = .of(error)
                 }
                 if case .notSent(let reason) = outcome {
-                    model.unsend(shown)
+                    model.unsend(shown, back: true)
                     Haptics.notify(.error)
                     AgentUnsent.giveBack(.init(text: text, reason: reason), to: pane.id, mac: mac)
                 } else {
@@ -4604,6 +4605,8 @@ struct AgentComposer: View, Equatable {
     /// The mic is being held: letting go puts the words in the field.
     @State private var micHeld = false
     @State private var restored = false
+    /// The last message given back that is in the field (AgentUnsent.last).
+    @State private var inField: UUID?
     /// Claude Code's (or, in an agy chat, agy's) models and levels as the
     /// computer lists them, for the model button, when that isn't what
     /// `launch` has already; nil on one too old to.
@@ -4616,6 +4619,11 @@ struct AgentComposer: View, Equatable {
     }
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
+    /// Load prompts independently so a slow command list never delays them (Discord: IceCodeNew).
+    @State private var prompts: [PromptInfo]?
+    @State private var loadingPrompts = false
+    /// The blank of a prompt just picked, for the field to select.
+    @State private var blankSelection: FieldSelection?
     /// What the agent takes after "@" or "$" (Claude Code's subagents,
     /// codex's skills), read once it is typed.
     @State private var mentions: [AgentCommand]?
@@ -4732,11 +4740,15 @@ struct AgentComposer: View, Equatable {
                 }
                 .transition(.floatUp)
             }
-            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quotes.wrappedValue.isEmpty, editing.wrappedValue == nil {
+            // Not while a message that didn't go is on its way back into the
+            // box: they came up and went again, the page with them.
+            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quotes.wrappedValue.isEmpty, editing.wrappedValue == nil,
+               [nil, inField].contains(AgentUnsent.last(pane.id, mac: mac)) {
                 chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
-                SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable))) { command in
+                SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable)),
+                                 prompts: PromptInfo.matching(slash, in: prompts ?? []), pickPrompt: pickPrompt) { command in
                     Haptics.selection()
                     if rewindable, command.name == AgentCommand.rewind.name {
                         // Alma's own: it asks which message, nothing is sent.
@@ -4809,6 +4821,8 @@ struct AgentComposer: View, Equatable {
                     .transition(.opacity)
                 } else {
                     AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
+                                       paneID: HerdrScope.scoped(pane.id, computer),
+                                       selection: blankSelection,
                                        onReturn: { if canSend { submit() } },
                                        onEscape: {
                                            guard listShown else { return false }
@@ -4827,6 +4841,13 @@ struct AgentComposer: View, Equatable {
                         .padding(.trailing, 12 + agentOptimizeTrailingWidth)
                         .padding(.vertical, 7)
                         .frame(minHeight: 36)
+                        // Words on their way back (BubbleHandover) go to where
+                        // they will be: as wide as the button at the side leaves
+                        // them, as tall as they are. Nothing shows of the field
+                        // before they are there, only the card grows round it.
+                        .transaction { way in
+                            if way.bringsWordsBack, chat?.handover.returning != nil { way.animation = nil }
+                        }
                         .overlay(alignment: .bottomTrailing) { agentOptimizeAccessories }
                         // The padding around the text takes a tap too, as the
                         // chat's composer does: only the text view did.
@@ -4939,6 +4960,7 @@ struct AgentComposer: View, Equatable {
             Dictation.prewarm()
             guard !restored else { return }
             restored = true
+            inField = AgentUnsent.last(pane.id, mac: mac)
             let draft = AgentComposerDrafts.load(pane.id, mac: mac)
             if text.isEmpty { text = draft.text }
             if attachments.isEmpty { attachments = draft.attachments }
@@ -4973,6 +4995,7 @@ struct AgentComposer: View, Equatable {
             // the draft comes back first, so the path goes after it.
             if !restored {
                 restored = true
+                inField = AgentUnsent.last(pane.id, mac: mac)
                 let draft = AgentComposerDrafts.load(pane.id, mac: mac)
                 if text.isEmpty { text = draft.text }
                 if attachments.isEmpty { attachments = draft.attachments }
@@ -5018,6 +5041,7 @@ struct AgentComposer: View, Equatable {
             // Before the draft is loaded they are in it already (onAppear).
             if id != nil, restored { takeBack(AgentUnsent.take(pane.id, mac: mac)) }
         }
+        .onChange(of: slashQuery != nil, initial: true) { _, typed in if typed { loadPrompts() } }
         .onChange(of: text) { old, now in
             // A keyboard that still held the words (Doubao's voice input,
             // pinyin) commits them back after the send: drop them again.
@@ -5428,9 +5452,26 @@ struct AgentComposer: View, Equatable {
     /// Words the agent never got, in front of what the field holds now; of
     /// what waits in the stash, while a sent message is being edited.
     private func takeBack(_ messages: [AgentUnsent.Message]) {
-        guard let last = messages.last else { return }
-        // Not a keyboard typing the sent words back.
-        justSent = nil
+        // Another composer of the chat has them.
+        guard let last = messages.last else { return inField = AgentUnsent.last(pane.id, mac: mac) }
+        // They come in from their bubble (BubbleHandover), or where they are.
+        // The field grows for them; with words in it already it is taller at
+        // once, or those would dip and come back up.
+        let grows = !UIAccessibility.isReduceMotionEnabled && text.isEmpty
+        var way = Transaction(animation: grows ? Motion.snappy : nil)
+        way.bringsWordsBack = true
+        withTransaction(way) {
+            // Not a keyboard typing the sent words back. All in the one
+            // update: the box was drawn once without them, the chips over it.
+            justSent = nil
+            inField = last.id
+            take(messages)
+        }
+        withAnimation(Motion.snappy) { say(last) }
+        if last.focuses, stashed == nil { draftFocus += 1 }
+    }
+
+    private func take(_ messages: [AgentUnsent.Message]) {
         for message in messages {
             let known = Set((stashed?.quotes ?? quotes.wrappedValue).map(\.id))
             let cards = message.quotes.filter { !known.contains($0.id) }
@@ -5443,8 +5484,6 @@ struct AgentComposer: View, Equatable {
                 if !cards.isEmpty { quotes.wrappedValue = cards + quotes.wrappedValue }
             }
         }
-        say(last)
-        if last.focuses, stashed == nil { draftFocus += 1 }
     }
 
     private func say(_ message: AgentUnsent.Message?) {
@@ -5517,6 +5556,27 @@ struct AgentComposer: View, Equatable {
         rows[0].startsGroup = true
         rows[0].groupTitle = String(localized: "Permission mode")
         return rows
+    }
+
+    /// A picked prompt fills the field, its first {{blank}} selected; Send
+    /// sends it.
+    private func pickPrompt(_ prompt: PromptInfo) {
+        Haptics.selection()
+        text = prompt.content
+        // One that is itself a "/name" would hold the list open.
+        slashClosed = true
+        blankSelection = FieldSelection(blankOf: prompt.content, in: prompt.content)
+        draftFocus += 1
+    }
+
+    /// Asked again at the next "/" when the computer didn't answer.
+    private func loadPrompts() {
+        guard prompts == nil, !loadingPrompts else { return }
+        loadingPrompts = true
+        Task {
+            prompts = await agents.prompts()
+            loadingPrompts = false
+        }
     }
 
     /// Sends a command without touching what is being typed. `assume` shows
@@ -5632,7 +5692,7 @@ struct AgentComposer: View, Equatable {
                     }
                 }
             case .notSent(let reason):
-                if let shown { chat?.unsend(shown) }
+                if let shown { chat?.unsend(shown, back: attached.isEmpty && quoted.isEmpty) }
                 Haptics.notify(.error)
                 AgentUnsent.giveBack(.init(text: typed.isEmpty ? message : typed, attachments: attached, quotes: quoted,
                                            reason: reason, blocked: blocked), to: pane.id, mac: mac)
@@ -6041,11 +6101,25 @@ struct SlashCommandList: View {
     let commands: [AgentCommand]
     /// What the names are typed after: "/", or "@" and "$" for mentions.
     var sigil = "/"
+    /// The computer's saved prompts, in a section of their own.
+    var prompts: [PromptInfo] = []
+    var pickPrompt: (PromptInfo) -> Void = { _ in }
     let pick: (AgentCommand) -> Void
 
     var body: some View {
-        if !commands.isEmpty {
-            PickerScroll(rows: commands.count, most: 240, top: 4, bottom: 4) {
+        if !commands.isEmpty || !prompts.isEmpty {
+            PickerScroll(rows: commands.count + prompts.count, most: 240, top: 4, bottom: 4) {
+                // First: an agent's own commands alone fill the panel, and
+                // prompts after them are out of sight.
+                if !prompts.isEmpty {
+                    PickerSectionHeader(title: String(localized: "Prompts"))
+                    ForEach(prompts) { p in
+                        PickerRow(symbol: "text.quote", title: p.name, subtitle: p.content) { pickPrompt(p) }
+                    }
+                    if !commands.isEmpty {
+                        PickerSectionHeader(title: String(localized: "Commands"))
+                    }
+                }
                 ForEach(commands) { command in
                     Button { pick(command) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {

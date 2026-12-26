@@ -249,6 +249,8 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "noModel": "No model is available",
+        "openSettings": "Open Settings",
         "goalStrip": {
             "goalActive": "Goal in progress",
             "goalPaused": "Goal paused",
@@ -380,6 +382,7 @@
             "cancelQuote": "Remove quote",
             "notePlaceholder": "Reply to this passage…"
         },
+        "responseInterrupted": "Response interrupted. The content above may be incomplete; send another message to continue.",
         "workedFor": "Worked for {{duration}}",
         "backgroundAgentsRunning_one": "{{count}} agent still running in the background · continues automatically when it finishes",
         "backgroundAgentsRunning_other": "{{count}} agents still running in the background · continues automatically when they finish",
@@ -1214,6 +1217,7 @@
             "herdrNewWorkspaces": "When that one isn't running, the other is used"
         },
         "language": "Language",
+        "languageSystem": "System",
         "theme": "Theme",
         "save": "Save",
         "cancel": "Cancel",
@@ -1959,6 +1963,11 @@
                 "allDesc": "Enable all available skills for every conversation",
                 "none": "No Skills",
                 "noneDesc": "Disable skills by default (pure conversation mode)"
+            },
+            "agentFollowUpBehavior": {
+                "title": "Enter while an agent works",
+                "agent": "Hand it to the agent",
+                "stop": "Stop it, then send"
             },
             "followUpBehavior": {
                 "title": "Follow-up messages",
@@ -4062,6 +4071,19 @@
         "git": {
             "title": "Git",
             "commitMessageLanguage": "Commit message language",
+            "defaultRemote": "Default Git remote",
+            "defaultRemoteDesc": "Alma chooses a remote if you leave this blank or the repository lacks this remote.",
+            "defaultBaseBranch": "Default base branch",
+            "defaultBaseBranchDesc": "A project's base branch takes priority. Use HEAD for its current checkout.",
+            "branchPrefix": "Branch prefix",
+            "branchPrefixDesc": "Only applies to branch names Alma generates.",
+            "pushAfterCommit": "Push after commit",
+            "pushAfterCommitDesc": "Automatically push the current branch after a commit in the desktop or web Git panel. Never force push.",
+            "commitInstructions": "Commit message instructions",
+            "commitInstructionsDesc": "Extra instructions for AI-generated commit messages. Up to 4,000 characters.",
+            "instructionsTooLong": "Not saved. Shorten the instructions to 4,000 characters.",
+            "invalidName": "Not saved. Use a valid Git name of at most 100 bytes.",
+            "invalidPrefix": "Not saved. Use a valid branch prefix of at most 99 bytes.",
             "poweredByAlma": "Powered by Alma badge",
             "poweredByAlmaDesc": "PR descriptions, issues and docs Alma writes end with a small badge",
             "leadFixCI": "Send failing CI back to the thread",
@@ -4287,7 +4309,10 @@
             "connect": "Connect",
             "moreProviders": "More providers",
             "failed": "Couldn't connect: {{error}}",
-            "noModels": "No models were found for this provider."
+            "noModels": "No models were found for this provider.",
+            "noEnabledTitle": "No models are enabled",
+            "noEnabledBody": "Enable at least one model in Settings to start chatting.",
+            "enableModels": "Enable models in Settings"
         },
         "heroTitle": "Where shall we begin?",
         "heroSubtitle": "An idea, a half-thought, a paste — Alma takes it from there.",
@@ -5234,6 +5259,7 @@
             "saving": "Saving…"
         },
         "autoWorktreeBaseBranch": "Base Branch",
+        "autoWorktreeBaseBranchDescription": "Enter a branch or HEAD for the project's current checkout. Leave blank to use the default base branch in Advanced or let Alma choose.",
         "refresh": "Refresh"
     },
     "github": {
@@ -5832,6 +5858,9 @@
         "tabTools": "Tools",
         "moreTabs": "More tabs",
         "preparingWorkspace": "Preparing workspace…",
+        "noWorkspaceTitle": "No workspace yet",
+        "noWorkspaceDetail": "This chat isn't connected to a folder. Choose one to browse files, see changes, and use the terminal.",
+        "noWorkspaceAction": "Choose Folder…",
         "selectFileToPreview": "Select a file to preview",
         "writing": "Writing...",
         "noFilesYet": "No files yet. AI will create files here.",
@@ -5886,6 +5915,11 @@
         "insertions": "{{n}} insertions(+)",
         "deletions": "{{n}} deletions(-)",
         "failedCreateCommit": "Failed to create commit",
+        "commitPushFailed": "Committed locally. Push failed.",
+        "commitNotPushed": "Committed locally. Add a Git remote before pushing.",
+        "commitBranchChanged": "Committed locally. Check the branch before pushing.",
+        "commitReadFailed": "Committed locally. Check Git history before pushing.",
+        "retryPush": "Retry push",
         "failedGenerateCommitMessage": "Failed to generate commit message",
         "commitMessagePlaceholder": "Commit message...",
         "generateCommitMessage": "Generate commit message with AI",
@@ -7062,17 +7096,19 @@
             "title": "Worktree",
             "on": "New chats get their own worktree",
             "base": "Base branch",
-            "basePlaceholder": "Default branch",
+            "basePlaceholder": "Automatic",
             "failed": "Couldn't change the worktree setting: {{error}}",
             "hint": "worktree",
             "creating": "Creating worktree…",
             "fromBase": "From {{base}}",
             "fromDefault": "From the default branch",
+            "fromSetting": "From the base branch",
             "createFailed": "Couldn't create the worktree",
             "retry": "Try again",
             "without": "Open without worktree",
             "ready": "New worktree chat",
             "readyDefault": "A fresh worktree from the default branch will be created when you send your first message.",
+            "readySetting": "A fresh worktree from the base branch will be created when you send your first message.",
             "readyBase": "A fresh worktree from {{base}} will be created when you send your first message.",
             "opening": "Opening chat…",
             "startingAgent": "Starting {{name}}…",
@@ -7232,8 +7268,8 @@
             "tooOld": "Update Alma on that computer to use its agents here.",
             "offline": "herdr isn't running",
             "offlineDetail": "Start herdr on that computer and its agents show up here.",
-            "noWorkspaces": "No workspaces",
-            "noWorkspacesDetail": "Start one to run an agent in a folder."
+            "noWorkspaces": "No workspaces yet",
+            "noWorkspacesDetail": "Create a workspace for a folder first, then start an agent in it."
         },
         "status": {
             "blocked": "Needs input",
@@ -7277,7 +7313,7 @@
             "nothingWorking": "No agent is working",
             "nothingWorkingDetail": "Agents busy with a turn show up here.",
             "noAgents": "No agents yet",
-            "noAgentsDetail": "Start one with the new-tab button at the top of the sidebar."
+            "noAgentsDetail": "Start one in a workspace with the new-tab button at the top of the sidebar."
         },
         "remoteBrowser": {
             "title": "Remote Browser",
@@ -7485,7 +7521,8 @@
             "suggestionHint": "Click to send. Right-click to edit first.",
             "interruptHint": "{{keys}} stops the agent and sends",
             "blocked": "{{name}} is waiting for you to confirm an action. Answer it above first.",
-            "blockedScreen": "{{name}} is waiting on a choice in its terminal. Answer it there first."
+            "blockedScreen": "{{name}} is waiting on a choice in its terminal. Answer it there first.",
+            "openElsewhere": "This conversation is open in another app, such as ChatGPT on that computer, so Codex can't write to it here. Close it there, then send again."
         },
         "annotate": {
             "action": "Annotate",
@@ -8346,6 +8383,7 @@
             "botsWithNew": "Bots ({{count}} new)",
             "rooms": "Rooms",
             "newRoom": "New room",
+            "resetOrder": "Restore Default Order",
             "newRoomWith": "New room with @{{slug}}",
             "viewBubbles": "Show DMs as Bubbles",
             "viewChat": "Show DMs in the Chat View"

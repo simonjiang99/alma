@@ -216,13 +216,21 @@ func keptFlags(agent string, argv []string) []string {
 // been kept by an earlier Alma, with a "resume" in them (keptFlags), in the
 // record of an agent put to sleep or archived: they are read once more.
 func resumeArgs(agent string, flags []string, session string) []string {
-	out := append([]string{}, flags...)
 	if agent == "codex" {
-		out = keptFlags(agent, append([]string{agent}, flags...))
-	}
-	switch agent {
-	case "codex":
+		// Codex brings back the chat's own folders, and refuses --add-dir on
+		// resume, so the chat would not open (openai/codex#69148).
+		kept := keptFlags(agent, append([]string{agent}, flags...))
+		out := make([]string, 0, len(kept)+2)
+		for i, arg := range kept {
+			if arg == "--add-dir" || strings.HasPrefix(arg, "--add-dir=") || (i > 0 && kept[i-1] == "--add-dir") {
+				continue
+			}
+			out = append(out, arg)
+		}
 		return append(out, "resume", session)
+	}
+	out := append([]string{}, flags...)
+	switch agent {
 	case "pi", "opencode":
 		return append(out, "--session", session)
 	case "amp":

@@ -355,10 +355,8 @@ func (a *App) hdcPromptBy(ps *hdcPaneSt, message string, interrupt bool, prompt 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		if interrupt {
-			// The Stop button's Esc, and a moment for the turn to end.
-			_ = b.SendKeys(ctx, pane, "esc")
-			if !hdcSleep(ctx, 300*time.Millisecond) {
-				err := ctx.Err()
+			// The Stop button's Esc, and the message once the turn has ended.
+			if err := b.StopForSend(ctx, pane); err != nil {
 				cancel()
 				a.update(func() {
 					if pending != "" {
@@ -620,6 +618,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if d.text == "" && len(d.atts) == 0 && len(d.cites) == 0 && d.quote == nil && !busy && !d.sending && len(st.Sending) == 0 {
 			sugs = herdr.ReplyChips(suggestion, ps.replies)
 		}
+		ghost := hdcGhost(d, sugs)
 		kept := hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD)
 		// The row takes and gives back its room smoothly, the gap under it
 		// included: the chat above stands on it.
@@ -656,7 +655,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		card := ui.Column(c.Key("card")).FillWidth()
 		cardR := n1ConcentricRadius(c, card.Bounds(), 14) // concentric with the window's corner
 		card.Radius(cardR)
-		focused := card.FocusWithin()
+		focused := card.FocusWithin() || d.focus
 		bg := p.Background
 		if dark {
 			bg = p.Foreground.Alpha(.04)
@@ -723,6 +722,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				})
 			})
 			ph := a.leadHerdrPlaceholder(i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName()), sel) // lead_ui.go
+			shown := ph
+			if ghost != "" {
+				shown = ghost + "   Tab ⇥" // as in Alma's composer (ux_sg_ghost.go)
+			}
 			// composer_expand.go: opened, Enter breaks the line
 			exp := cmpExpandHdc(ps.key)
 			expanded := a.cmpExpanded(exp)
@@ -737,7 +740,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			taBox := ui.Box(c.Key("ta-box")).FillWidth()
 			taBox.Children(func() { ta = ui.TextAreaBase(c.Key("ta"), &d.text) })
 			ta.Lines(1, 9).MinHeight(44).FillWidth().
-				Placeholder(ph).Label(ph).
+				Placeholder(shown).Label(ph).
 				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5). // Alma's message size; Font Size zooms both
 				Padding(9.75, cmpExpandPad, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
 				OnPaste(func(t string) bool { return a.hdcPaste(ps, d, t) }).
@@ -773,6 +776,11 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 							d.closed, d.closedAt = true, k.Text()
 							return true
 						}
+					}
+					if ghost != "" && k.Key == ui.KeyTab && k.Mods == 0 && k.Text() == "" {
+						k.SetText(ghost)
+						d.text, d.caret = ghost, utf8.RuneCountInString(ghost)
+						return true
 					}
 					if k.Key == ui.KeyEscape && k.Mods == 0 && d.edit != "" && !d.sending { // hdc_resend.go: Esc leaves the edit
 						hdcCancelEdit(d)
@@ -868,17 +876,37 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 }
 
-// hdcInterrupts is whether a send stops the working agent first rather
-// than queue behind its turn: Settings → Chat → Follow-up (Steer) picks
-// it for Enter and the button, as in Alma's chats; ⌘Enter does the other.
+// hdcGhost is the suggestion the empty box offers as its placeholder, Tab
+// putting it in: the first of the chips over it, as in Alma's own chats
+// (ux_sg_ghost.go, X: @eiyuuzaki2333).
+func hdcGhost(d *hdcDraft, sugs []string) string {
+	if len(sugs) == 0 || d.text != "" || d.edit != "" {
+		return ""
+	}
+	return strings.Join(strings.Fields(sugs[0]), " ")
+}
+
+// hdcInterrupts is whether a send stops the working agent first. Enter and
+// the button hand the message to the agent, which takes it in as it works
+// (Claude Code and Codex read it at the next step); ⌘Enter stops the turn
+// and then sends. Settings → Chat → Advanced swaps the two. Follow-up
+// messages' Steer picked it before, though it means the other thing in
+// Alma's chats: there the reply goes on with the message, here every Enter
+// threw the turn away (yetone/alma#393).
 func (a *App) hdcInterrupts(cmdEnter, working bool) bool {
-	return working && cmdEnter != a.followUpSteerDefault()
+	return working && cmdEnter != a.hdcStopDefault()
+}
+
+// hdcStopDefault is whether Enter stops a working agent before it sends.
+func (a *App) hdcStopDefault() bool {
+	v, _ := a.settingAt("chat.agentFollowUpBehavior").(string)
+	return v == "stop"
 }
 
 // hdcSendButton: a 28px dark circle with the arrow, a spinner while it
 // sends; faint when there's nothing to send. While the agent works its
-// tooltip tells of ⌘Enter, which stops the turn before sending (with
-// Follow-up set to Steer, Enter and the button already do).
+// tooltip tells of ⌘Enter, which stops the turn before sending (unless
+// Enter and the button already do, hdcStopDefault).
 // An opened composer's names the chord that sends (composer_expand.go).
 func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, working, expanded bool, submit func()) {
 	can := d.canSend()
@@ -886,7 +914,7 @@ func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, workin
 		Label(i18n.T("herdr.composer.send", "Send"))
 	if expanded {
 		b.Tooltip(i18n.T("herdr.composer.send", "Send") + " (" + kbLabel(cmpExpandSendKey("Enter")) + ")")
-	} else if working && !a.followUpSteerDefault() {
+	} else if working && !a.hdcStopDefault() {
 		b.Tooltip(i18n.T("herdr.composer.interruptHint", "{{keys}} stops the agent and sends", "keys", kbLabel("Cmd+Enter")))
 	}
 	// disabled:opacity-100: its own faint look, not Disabled's half

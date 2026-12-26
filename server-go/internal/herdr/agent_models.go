@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -1192,8 +1193,18 @@ func (s *Service) effortLaunchArgs(agent, cwd, effort string, args []string) []s
 // agentLaunchJS is agentLaunch(): the route's answer, the models with the
 // levels the agent takes and the arguments that start it on them; an agent
 // with no launch can't be started on a pick.
-func (s *Service) agentLaunchJS(agent, cwd string, fast bool) *jsonx.Object {
+func (s *Service) agentLaunchJS(agent, cwd, account string, fast bool) *jsonx.Object {
 	roots := s.modelRoots(cwd)
+	// Resolve only registered IDs on this host. A WSL workspace uses the
+	// distro's own configuration, never a host-side account directory.
+	if agent == "codex" && account != "" && roots.Wsl == "" && s.Runtime != nil {
+		if x, ok := s.Runtime.Accounts.Get(account); ok && x.Agent == agent && x.Dir != "" {
+			env := map[string]string{}
+			maps.Copy(env, roots.Env)
+			env["CODEX_HOME"] = x.Dir
+			roots.Env = env
+		}
+	}
 	list, loading := s.agentModels(agent, roots, fast)
 	var problem *jsonx.Object
 	if len(list) == 0 && !loading {
@@ -1258,7 +1269,7 @@ func (s *Service) agentModelsRoute(w http.ResponseWriter, r *http.Request, _ []b
 	// `current` reads the chat's folder (cwd=, absolute) for its project
 	// settings; one inside WSL has the distro's agent.
 	fast := q["fast"] == "1" || q["fast"] == "true"
-	out := s.agentLaunchJS(agent, q["cwd"], fast)
+	out := s.agentLaunchJS(agent, q["cwd"], q["account"], fast)
 	if s.DB != nil && SupportsPermissionMode(agent) {
 		if s.skipPermissions(r.Context()) {
 			out.Set("defaultPermissionMode", PermissionModeBypass)

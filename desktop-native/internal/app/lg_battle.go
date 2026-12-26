@@ -1260,10 +1260,7 @@ func (a *App) lgSwapDialog(c *ui.Context, p *theme.Palette, v *api.LegionOpView)
 				bdFieldLabel(c, p, i18n.T("legion.swap.unit", "Another unit"))
 				ui.Column(c.Key("sw-units")).FillWidth().Gap(2).Children(func() {
 					for _, x := range others {
-						who := lgCallsign(x.Callsign) + " · " + lgAgent(x.Agent)
-						if x.Model != "" {
-							who += " · " + x.Model
-						}
+						who := lgCallsign(x.Callsign) + " · " + a.lgAgentModel(x.Agent, x.Model)
 						if x.Busy {
 							who += " · " + i18n.T("legion.busy", "in another operation")
 						}

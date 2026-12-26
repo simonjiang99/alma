@@ -16,6 +16,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -105,6 +108,11 @@ class SendFlight {
         val launch = launch ?: return
         if (this.key != null || launch.text != text) return
         this.key = key
+    }
+
+    /** Returns with the words down, or in the time that takes at most. */
+    suspend fun down() {
+        if (launch != null) withTimeoutOrNull(CAP_MS) { snapshotFlow { launch }.first { it == null } }
     }
 
     fun hides(key: String): Boolean = launch != null && this.key == key
@@ -175,6 +183,14 @@ data class SendFlightBubble(val insetX: Dp, val insetY: Dp, val radius: Dp, val 
         if (p >= 1f) return end
         val start = IosFont.message.lineHeight.value / takeoff
         return ((start + (end.value - start) * p) * 4).roundToInt().div(4f).sp
+    }
+
+    companion object {
+        /** How much of its padding the pill has, [p] of the way. */
+        fun grown(p: Float): Float = smoothstep(0.3f, 0.8f, p)
+
+        /** And of its fill. */
+        fun filled(p: Float): Float = smoothstep(0.25f, 0.6f, p)
     }
 }
 
@@ -314,8 +330,8 @@ private fun SendFlightWords(
                 val p = progress.value.coerceIn(0f, 1f)
                 // The pill comes in round the words once they are under
                 // way, and has its full padding by the time they arrive.
-                val grow = smoothstep(0.3f, 0.8f, p)
-                val shown = smoothstep(0.25f, 0.6f, p)
+                val grow = SendFlightBubble.grown(p)
+                val shown = SendFlightBubble.filled(p)
                 if (bare) return@drawBehind
                 val scale = bubble.scale(p)
                 val x = insetX * grow

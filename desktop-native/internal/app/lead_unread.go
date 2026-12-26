@@ -36,6 +36,10 @@ type leadThreadSets struct {
 	key    sbForkKey
 	listed map[string]bool // the threads in a.threads
 	kids   map[string]bool // the Leads' children
+	// parents is every Alma Lead a thread is under, without forks: the one it
+	// was saved with and the one leading it now can differ, and archiving
+	// either takes the thread along.
+	parents map[string][]string
 }
 
 // threadSets is the sets as of now, made anew after the list or the Leads'
@@ -52,19 +56,25 @@ func (a *App) threadSets() *leadThreadSets {
 	}
 	if !s.built {
 		s.listed, s.kids = map[string]bool{}, map[string]bool{}
+		s.parents = map[string][]string{}
 	}
 	s.built, s.key = true, k
 	clear(s.listed)
 	clear(s.kids)
+	clear(s.parents)
 	for i := range a.threads {
 		t := &a.threads[i]
-		s.listed[t.ID] = true
-		if sbLeadParentOf(t) != "" {
+		if !ux38Archived(t) {
+			s.listed[t.ID] = true
+		}
+		if parent := sbLeadParentOf(t); parent != "" {
+			s.parents[t.ID] = append(s.parents[t.ID], parent)
 			s.kids[t.ID] = true
 		}
 	}
 	for id, lead := range a.leadNestParents(h) {
 		if lead != "" {
+			s.parents[id] = append(s.parents[id], lead)
 			s.kids[id] = true
 		}
 	}

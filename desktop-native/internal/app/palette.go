@@ -123,6 +123,7 @@ type palGroup struct {
 
 // paletteState is the palette's state on App.
 type paletteState struct {
+	snippets   palSnippetCache
 	open, was  bool
 	openedAt   time.Time
 	focused    bool
@@ -1233,7 +1234,7 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 			ui.Column(c).Grow(1).Shrink(1).Children(func() {
 				ui.Text(c, t.title).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 				if t.snippet != "" {
-					palSnippet(c, p, t.snippet, strings.TrimSpace(s.query)) // palette_agents.go
+					a.palSnippet(c, p, t.snippet, strings.TrimSpace(s.query)) // palette_agents.go
 				}
 			})
 			palFrom(c, p, t.project)

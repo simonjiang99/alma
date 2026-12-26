@@ -170,6 +170,7 @@ fun ThreadsView(app: AppModel) {
         Defaults.set(SIDEBAR_PUT_AWAY, away)
     }
     var reordering by remember { mutableStateOf(false) }
+    var orderingBots by remember { mutableStateOf(false) }
     var creatingProject by remember { mutableStateOf(false) }
     /** The project whose More Folders sheet is open. */
     var foldersOf by remember { mutableStateOf<String?>(null) }
@@ -218,6 +219,7 @@ fun ThreadsView(app: AppModel) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "settings", "features", "addmac", "appicon", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
             "projectorder" -> reordering = true
+            "botorder" -> orderingBots = true
             "newproject" -> creatingProject = true
             // ALMA_DEV_PROJECT_FOLDERS=<project id>: its More Folders sheet, for a headless run.
             "projectfolders" -> foldersOf = DevFlags.env("ALMA_DEV_PROJECT_FOLDERS") ?: "*"
@@ -519,6 +521,7 @@ fun ThreadsView(app: AppModel) {
             projectsSort = ChatSortPrefs.projects(app),
             gtdSort = ChatSortPrefs.gtd,
             hubIds = if (botsListed) hubIds.orEmpty() else emptySet(),
+            gone = app.undoDelete.gone,
         ),
         pace,
     )
@@ -651,6 +654,7 @@ fun ThreadsView(app: AppModel) {
     // Kept across recompositions: a new RowActions each time the list
     // recomposed (every thread event) recomposed every visible row with it.
     val gtdLayout = layout == ThreadsLayout.Gtd
+    val pickActions = remember(app) { PickActions(app) { picking = null } }
     val actions = remember(app, wide, gtdLayout, picking) {
         RowActions(
             app = app,
@@ -660,6 +664,7 @@ fun ThreadsView(app: AppModel) {
             copyReference = ::copyReference,
             gtdLayout = gtdLayout,
             picking = picking,
+            picked = pickActions,
             leadFold = leadFold,
             pick = { id ->
                 Haptics.selection()
@@ -699,6 +704,7 @@ fun ThreadsView(app: AppModel) {
             newBot = { botsSheet = BotsSheet(newBot = true) },
             newRoom = { bot -> botsSheet = BotsSheet(newRoom = true, withBot = bot?.id) },
             manage = { botsSheet = BotsSheet() },
+            arrange = { orderingBots = true },
         )
     }
     androidx.activity.compose.BackHandler(enabled = picking != null) { picking = null }
@@ -827,8 +833,9 @@ fun ThreadsView(app: AppModel) {
         } else null
         val bots = app.bots.bots
         val rooms = app.bots.rooms
-        val faces = remember(botsShown, bots, rooms, shape.spoke, personalEntryShown) {
-            if (botsShown) BotsSidebar.faces(BotsSidebar.shownBots(bots, hidingAlma = personalEntryShown), rooms, shape.spoke) else emptyList()
+        val arranged = app.bots.arranged == true
+        val faces = remember(botsShown, bots, rooms, shape.spoke, personalEntryShown, arranged) {
+            if (botsShown) BotsSidebar.faces(BotsSidebar.shownBots(bots, hidingAlma = personalEntryShown), rooms, shape.spoke, arranged) else emptyList()
         }
         BotFaces(app, alma, faces, bots = botsShown, hubActions)
     }
@@ -1071,18 +1078,12 @@ fun ThreadsView(app: AppModel) {
                 val picked = picking
                 if (picked != null) {
                     val ts = app.threads.filter { it.id in picked }
-                    val allFav = ts.isNotEmpty() && ts.all { app.isFavorited(it) }
                     ThreadPickBar(
-                        picked.size, allFav,
+                        picked.size, pickActions.allFavorited(ts), pickActions.canArchive(ts),
                         Modifier.align(Alignment.BottomCenter).windowInsetsPadding(iosBottomInsets).padding(bottom = 8.dp),
-                        favorite = {
-                            Haptics.selection(); picking = null
-                            app.scope.launch { for (t in ts) if (app.isFavorited(t) == allFav) app.toggleFavorite(t) }
-                        },
-                        delete = {
-                            Haptics.impact(Haptics.Impact.Medium); picking = null
-                            app.scope.launch { for (t in ts) app.deleteThread(t.id) }
-                        },
+                        favorite = { pickActions.favorite(ts) },
+                        archive = { pickActions.archive(ts) },
+                        delete = { pickActions.delete(ts) },
                         done = { Haptics.selection(); picking = null },
                     )
                 } else if (sidebar) {
@@ -1114,6 +1115,10 @@ fun ThreadsView(app: AppModel) {
                         }
                     }
                 }
+                // Over whichever foot the list has: the search field, the
+                // phone's buttons or the picked chats' bar, all 60dp tall.
+                if (sidebar || phoneSide == SidebarSide.Alma) UndoDeleteToast(app, Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets)).padding(bottom = 60.dp))
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
                 // A sidebar narrower than its two glass groups side by side (a
                 // foldable's inner screen: the list is 40% of ~650dp) packs the
@@ -1233,6 +1238,7 @@ fun ThreadsView(app: AppModel) {
     // Settings is shown by RootView, above this view's per-computer key:
     // another computer picked in it leaves Settings open (Discord: Been).
     if (reordering) ProjectOrderView(app) { reordering = false }
+    if (orderingBots) BotsOrderView(app) { orderingBots = false }
     if (creatingProject) {
         // The new project opens as a new chat in it, and shows in the list.
         NewProjectSheet(app, onDismiss = { creatingProject = false }) { ws -> newChat(ws.id) }
@@ -1318,11 +1324,39 @@ internal class RowActions(
     val gtdLayout: Boolean = false,
     /** Select mode: the chats picked, null when it is off (ThreadPickBar). */
     val picking: Set<String>? = null,
+    val picked: PickActions? = null,
     /** Starts select mode with a chat, or flips a chat in it. */
     val pick: ((String) -> Unit)? = null,
     /** Which Leads have their chats folded under them; null where rows do not nest. */
     val leadFold: LeadFold? = null,
 )
+
+@Stable
+internal class PickActions(private val app: AppModel, private val leave: () -> Unit) {
+    fun allFavorited(ts: List<ChatThread>) = ts.isNotEmpty() && ts.all { app.isFavorited(it) }
+    fun canArchive(ts: List<ChatThread>) = app.status.isOnline && ts.any { app.canArchive(it) }
+    fun favorite(ts: List<ChatThread>) {
+        Haptics.selection(); leave()
+        val all = allFavorited(ts)
+        app.scope.launch { for (t in ts) if (app.isFavorited(t) == all) app.toggleFavorite(t) }
+    }
+    fun archive(ts: List<ChatThread>) {
+        Haptics.selection(); leave()
+        app.scope.launch { app.archiveThreads(ts.mapTo(HashSet()) { it.id }) }
+    }
+    fun delete(ts: List<ChatThread>) {
+        Haptics.impact(Haptics.Impact.Medium); leave()
+        app.undoDelete.delete(ts.mapTo(LinkedHashSet()) { it.id })
+    }
+    fun menu(ts: List<ChatThread>): List<MenuItem> {
+        val all = allFavorited(ts)
+        return listOf(
+            MenuItem(if (all) "Unfavorite" else "Favorite", if (all) "star.slash" else "star") { favorite(ts) },
+            MenuItem("Archive", "archivebox", enabled = canArchive(ts)) { archive(ts) },
+            MenuItem("Delete", "trash", destructive = true) { delete(ts) },
+        )
+    }
+}
 
 /** A Lead's chats folded under it in the list: the computer's
  *  ui.foldLeadThreads by default, a tap on a Lead's chevron flips that
@@ -1400,19 +1434,21 @@ private data class BotsSheet(val newRoom: Boolean = false, val withBot: String? 
 @Composable
 private fun rememberListClock(): ListClock {
     val context = LocalContext.current
-    val chinese = me.yetone.alma.support.L10n.chinese
+    val lang = me.yetone.alma.support.L10n.lang
     fun now(): ListClock {
         val system = java.util.Locale.getDefault()
         // The UI's language can be another than the phone's.
         val locale = when {
-            chinese -> if (system.language == "zh") system else java.util.Locale.SIMPLIFIED_CHINESE
-            else -> if (system.language == "zh") java.util.Locale.ENGLISH else system
+            lang == system.language && (lang != "zh" || me.yetone.alma.support.L10n.isTraditional(system) == me.yetone.alma.support.L10n.traditional) -> system
+            lang == "zh" -> me.yetone.alma.support.L10n.chineseLocale
+            lang == "ko" -> java.util.Locale.KOREA
+            else -> if (system.language == "zh" || system.language == "ko") java.util.Locale.ENGLISH else system
         }
         val zone = java.time.ZoneId.systemDefault()
         return ListClock(java.time.LocalDate.now(zone), zone, locale, android.text.format.DateFormat.is24HourFormat(context))
     }
-    var clock by remember(chinese) { mutableStateOf(now()) }
-    DisposableEffect(context, chinese) {
+    var clock by remember(me.yetone.alma.support.L10n.choice) { mutableStateOf(now()) }
+    DisposableEffect(context, lang) {
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: android.content.Intent) { clock = now() }
         }
@@ -1426,7 +1462,7 @@ private fun rememberListClock(): ListClock {
         androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
-    androidx.lifecycle.compose.LifecycleResumeEffect(chinese) { clock = now(); onPauseOrDispose { } }
+    androidx.lifecycle.compose.LifecycleResumeEffect(lang) { clock = now(); onPauseOrDispose { } }
     return clock
 }
 
@@ -1685,11 +1721,23 @@ private fun SplitHome(
             Spacer(Modifier.width(edge + (crease?.second ?: 0.dp)))
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (open != null) {
-                    key(open) {
-                        val detail = remember(path, keep) { SubPath(path, keep) }
-                        // The page's own bar draws the way back to a put-away list.
-                        CompositionLocalProvider(LocalSplitSidebar provides SplitSidebar(hidden) { onPutAway(!putAway) }) {
-                            NavStack(detail, root = { page(open) }, page = page)
+                    // A new chat's page gives its place to the chat: both are
+                    // drawn meanwhile (NavPath.handOver).
+                    val handing = path.handOver?.takeIf { path.ids.size == keep }
+                    LaunchedEffect(handing) { handing?.run(path) }
+                    HandOver.layers(listOf(open), handing).forEach { id ->
+                        key(id) {
+                            val detail = remember(path, keep) { SubPath(path, keep) }
+                            val leaving = id != open
+                            // The page's own bar draws the way back to a put-away list.
+                            CompositionLocalProvider(
+                                LocalSplitSidebar provides SplitSidebar(hidden) { onPutAway(!putAway) },
+                                LocalLayerActive provides (LocalLayerActive.current && !leaving),
+                            ) {
+                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving || handing?.to != id) 1f else handing.shown.value }) {
+                                    NavStack(detail, root = { page(id) }, page = page)
+                                }
+                            }
                         }
                     }
                 } else if (inAgents) {

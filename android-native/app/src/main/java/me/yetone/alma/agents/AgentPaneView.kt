@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -134,6 +135,7 @@ import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.*
 import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.design.rememberSheetState
+import me.yetone.alma.design.SettledPart
 import me.yetone.alma.design.settlesHeight
 import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
@@ -144,6 +146,10 @@ import me.yetone.alma.chat.ComposerHistory
 import me.yetone.alma.chat.ComposerMarks
 import me.yetone.alma.chat.ComposerMoreButton
 import me.yetone.alma.chat.ComposerTools
+import me.yetone.alma.chat.FieldSelection
+import me.yetone.alma.chat.PickerRow
+import me.yetone.alma.chat.PickerSectionHeader
+import me.yetone.alma.chat.PromptInfo
 import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.chat.historySwipe
 import me.yetone.alma.chat.ReplyStrip
@@ -152,6 +158,7 @@ import me.yetone.alma.markdown.LocalTextMarker
 import me.yetone.alma.markdown.TextMarker
 import me.yetone.alma.support.L10n
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.math.abs
 
@@ -787,8 +794,12 @@ private fun AgentChatView(
     }
     /** Hardware keys reach the chat with nothing else focused. */
     val keyFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
-    LaunchedEffect(find.open) { if (!find.open) runCatching { keyFocus.requestFocus() } }
+    // Not of a chat just started, whose composer goes on with the keyboard up.
+    var typedOn by remember { mutableStateOf(ComposerFocus.isFor(pane.id)) }
+    LaunchedEffect(find.open) {
+        if (!find.open && !typedOn) runCatching { keyFocus.requestFocus() }
+        typedOn = false
+    }
     val folded by animateFloatAsState(if (find.open) 0f else 1f, Motion.snappy(), label = "find-fold")
     val pageScope = rememberCoroutineScope()
     var composerFocus by remember { mutableIntStateOf(0) }
@@ -813,7 +824,7 @@ private fun AgentChatView(
                     HerdrSendOutcome.of(e)
                 }
                 if (outcome is HerdrSendOutcome.NotSent) {
-                    model.unsend(shown)
+                    model.unsend(shown, back = true)
                     Haptics.notify(Haptics.Notify.Error)
                     AgentUnsent.giveBack(agents.pairingId, latestPane.id, AgentUnsent.Message(text, reason = outcome.reason))
                 } else {
@@ -908,7 +919,7 @@ private fun AgentChatView(
                 if (outcome is HerdrSendOutcome.NotSent) {
                     // The chat went back to before it: the message waits in
                     // the field (before anything typed since), to send again.
-                    model.unsend(shown)
+                    model.unsend(shown, back = true)
                     Haptics.notify(Haptics.Notify.Error)
                     AgentUnsent.giveBack(agents.pairingId, p.id, AgentUnsent.Message(message, reason = outcome.reason, focuses = true))
                 } else {
@@ -1387,6 +1398,7 @@ private fun AgentChatView(
         GoalLoopChipSlot(goalLoop, agents.goalLoopSkew, Modifier.align(Alignment.TopCenter).padding(top = barBottom - 2.dp), onClick = onGoalLoop)
 
         // Glass that floats over the transcript, as in Alma's own chats.
+        val composerPart = remember { SettledPart() }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 // Measured outside the safe-area padding: the transcript's
@@ -1395,7 +1407,7 @@ private fun AgentChatView(
                 .iosBottomSafeArea().imePadding()
                 // Kept to the bottom while it shrinks: top-aligned, a closing list
                 // lifted the tray and composer off the bottom edge for a moment.
-                .settlesHeight(LocalReduceMotion.current),
+                .settlesHeight(LocalReduceMotion.current, of = composerPart),
         ) {
             AnimatedVisibility(find.open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 AgentFindBar(find, model.hasOlder)
@@ -1472,7 +1484,11 @@ private fun AgentChatView(
             AnimatedVisibility(showsSnoozeRecovery, enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentSnoozeRecoveryBar(pane, agents, model)
             }
-            AnimatedVisibility(showsBanner, enter = floatUpEnter(), exit = floatUpExit()) {
+            // Measured after everything under it: a question with many choices
+            // took the height first, and with the keyboard up the composer was
+            // left one line, its placeholder over its buttons. The card has
+            // what is left, and scrolls inside.
+            AnimatedVisibility(showsBanner, Modifier.weight(1f, fill = false), enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentPromptBanner(
                     agents, pane, notSent,
                     pending = pendingCalls,
@@ -1487,6 +1503,7 @@ private fun AgentChatView(
                     onChat = { composerFocus += 1 },
                     pageScope = pageScope,
                     optionKey = optionKey,
+                    ceiling = top + 12.dp,
                 )
             }
             AnimatedVisibility(showsTray, enter = floatUpEnter(), exit = floatUpExit()) {
@@ -1567,11 +1584,11 @@ private fun AgentChatView(
             // Its top centre is where a send's wave leaves from.
             Box(Modifier.fillMaxWidth().sendRippleSource(ripple)) {
                 AgentComposer(
-                    agents, pane, model, lightbox,
+                    agents, pane, model, lightbox, composerPart,
                     offline = !agents.connected,
                     placeholder = if (lead.links?.lead?.active == true) me.yetone.alma.lead.LeadL.placeholder else "Message ${HerdrAccount.named(pane.agent?.let { capitalized(it) } ?: "agent", pane.accountName)}",
                     replies = if (turnBusy || onItsWay) emptyList() else AgentReplies.chips(suggestion, turnReplies?.takeIf { it.first == lastTurnKey }?.second.orEmpty()),
-                    ships = !onItsWay && pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
+                    ships = app.settings.shows(Feature.Ship) && !onItsWay && pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
                     focusRequest = composerFocus,
                     restoredPrompt = restoredPrompt,
                     quotes = quotes,
@@ -1671,6 +1688,7 @@ private fun AgentTranscript(
         return (last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)).toFloat()
     }
     glide.gap = { endGap() }
+    glide.waits = { model.handover.run { returning?.let { end(it) == null } == true } }
     val atBottom by remember { derivedStateOf { glide.on || endGap() <= slackPx } }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
@@ -2024,7 +2042,7 @@ private fun AgentTranscript(
     ) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset, { glide.rising }) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().interactiveKeyboardDismiss()
+            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset, { glide.rising }) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().rowsGoingOut(model.handover) { glide.toCome() }.interactiveKeyboardDismiss()
                 // A mouse wheel or trackpad scroll upward disengages auto-follow
                 // on the first notch without emitting DragInteraction.Start.
                 .pointerInput(list) {
@@ -2798,6 +2816,9 @@ internal fun AgentPromptBanner(
     pageScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
     /** Set while shown: picks an option by its number (⌘1–⌘3). */
     optionKey: MutableState<((String) -> Boolean)?>? = null,
+    /** How far down from the page's top the header reaches: the card stops
+     *  short of it, and scrolls. */
+    ceiling: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val scope = rememberCoroutineScope()
     /** The question as read off the screen. */
@@ -2846,7 +2867,12 @@ internal fun AgentPromptBanner(
     LaunchedEffect(imeUp, editing) {
         if (editing == null) imeSeen = false
         else if (imeUp) imeSeen = true
-        else if (imeSeen) stopEditing()
+        else if (imeSeen) {
+            // The row tapped again while the keyboard was still going: it
+            // comes straight back, and this wait ends with it.
+            delay(250)
+            stopEditing()
+        }
     }
 
     /** The screen, or a failure a few seconds on: a read stuck behind a
@@ -3135,12 +3161,13 @@ internal fun AgentPromptBanner(
         lastQuestion = q
     }
 
-    Column(
+    PromptCardLayout(
+        spacing = 10.dp,
+        ceiling = ceiling,
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
             .floatingChrome(RoundedCornerShape(24.dp))
             .padding(14.dp)
             .animateContentSize(Motion.settleSize, alignment = Alignment.BottomCenter),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AgentStatusDot(AgentStatus.Blocked)
@@ -3226,9 +3253,12 @@ internal fun AgentPromptBanner(
         // that row alone: with every choice and the context still there, the
         // keyboard covered the rows below it and the Submit button.
         val edit = PendingEdit.of(pending)
-        if (editing == null) {
-            if (edit != null) EditPreview(edit)
-            else prompt?.context?.let { PromptContextView(it) { showScreen = true } }
+        val context = prompt?.context
+        if (editing == null && (edit != null || context != null)) {
+            Box(Modifier.layoutId(PromptCardScrolls.About).fillMaxWidth().verticalScroll(remember(prompt?.question) { ScrollState(0) })) {
+                if (edit != null) EditPreview(edit)
+                else if (context != null) PromptContextView(context) { showScreen = true }
+            }
         }
         val p = prompt
         if (optionKey != null) {
@@ -3245,89 +3275,94 @@ internal fun AgentPromptBanner(
             DisposableEffect(optionKey) { onDispose { optionKey.value = null } }
         }
         if (p != null) {
-            p.options.forEachIndexed { index, option ->
-                if (editing != null && editing != option.number) return@forEachIndexed
-                key(option.id) {
-                    val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
-                    val px = with(LocalDensity.current) { 8.dp.roundToPx() }
-                    // 25ms a row, capped after a dozen: a long list doesn't keep
-                    // its last rows waiting.
-                    val wait = 25 * minOf(index, 12)
-                    AnimatedVisibility(
-                        appear,
-                        enter = slideInVertically(tween(260, wait, Motion.enter)) { px } + fadeIn(tween(260, wait, Motion.enter)),
-                    ) {
-                        val selected = option.selected || chosen == option.number
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .pressable {
-                                    Haptics.selection()
-                                    choose(index, p)
-                                }
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) Theme.accent.copy(alpha = 0.16f) else Theme.Text.primary.copy(alpha = 0.06f))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Column(
+                Modifier.layoutId(PromptCardScrolls.Choices).fillMaxWidth().verticalScroll(remember(p.question) { ScrollState(0) }),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                p.options.forEachIndexed { index, option ->
+                    if (editing != null && editing != option.number) return@forEachIndexed
+                    key(option.id) {
+                        val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
+                        val px = with(LocalDensity.current) { 8.dp.roundToPx() }
+                        // 25ms a row, capped after a dozen: a long list doesn't keep
+                        // its last rows waiting.
+                        val wait = 25 * minOf(index, 12)
+                        AnimatedVisibility(
+                            appear,
+                            enter = slideInVertically(tween(260, wait, Motion.enter)) { px } + fadeIn(tween(260, wait, Motion.enter)),
                         ) {
-                            if (!p.bare) T(option.number, IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
-                            val serverChecked = option.checked
-                            if (serverChecked != null) {
-                                val checked = pendingChecks[option.number] ?: serverChecked
-                                Sym(
-                                    if (checked) "checkmark.square.fill" else "square",
-                                    IosFont.subheadline,
-                                    if (checked) Theme.Text.primary else Theme.Text.tertiary,
-                                )
-                            }
-                            if (editing == option.number) {
-                                val textColor = Theme.Text.primary
-                                BasicTextField(
-                                    draft,
-                                    { draft = it },
-                                    Modifier.weight(1f).focusRequester(draftFocus).semantics { testTag = "promptDraft" },
-                                    textStyle = IosFont.subheadline.copy(color = textColor),
-                                    cursorBrush = SolidColor(Theme.accent),
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.None,
-                                        imeAction = if (p.submit == null) ImeAction.Send else ImeAction.Done,
-                                    ),
-                                    keyboardActions = KeyboardActions(onSend = { type(draft, index, p) }, onDone = { type(draft, index, p) }),
-                                    decorationBox = { inner ->
-                                        Box {
-                                            if (draft.isEmpty()) {
-                                                T(
-                                                    if (option.label.startsWith("Type something")) "Type something" else option.label,
-                                                    IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1,
-                                                )
+                            val selected = option.selected || chosen == option.number
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .pressable {
+                                        Haptics.selection()
+                                        choose(index, p)
+                                    }
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) Theme.accent.copy(alpha = 0.16f) else Theme.Text.primary.copy(alpha = 0.06f))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (!p.bare) T(option.number, IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+                                val serverChecked = option.checked
+                                if (serverChecked != null) {
+                                    val checked = pendingChecks[option.number] ?: serverChecked
+                                    Sym(
+                                        if (checked) "checkmark.square.fill" else "square",
+                                        IosFont.subheadline,
+                                        if (checked) Theme.Text.primary else Theme.Text.tertiary,
+                                    )
+                                }
+                                if (editing == option.number) {
+                                    val textColor = Theme.Text.primary
+                                    BasicTextField(
+                                        draft,
+                                        { draft = it },
+                                        Modifier.weight(1f).focusRequester(draftFocus).semantics { testTag = "promptDraft" },
+                                        textStyle = IosFont.subheadline.copy(color = textColor),
+                                        cursorBrush = SolidColor(Theme.accent),
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.None,
+                                            imeAction = if (p.submit == null) ImeAction.Send else ImeAction.Done,
+                                        ),
+                                        keyboardActions = KeyboardActions(onSend = { type(draft, index, p) }, onDone = { type(draft, index, p) }),
+                                        decorationBox = { inner ->
+                                            Box {
+                                                if (draft.isEmpty()) {
+                                                    T(
+                                                        if (option.label.startsWith("Type something")) "Type something" else option.label,
+                                                        IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1,
+                                                    )
+                                                }
+                                                inner()
                                             }
-                                            inner()
+                                        },
+                                    )
+                                } else {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        T(option.label, IosFont.subheadline, Theme.Text.primary, align = TextAlign.Start)
+                                        option.detail?.let { detail ->
+                                            T(detail, IosFont.caption, Theme.Text.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
                                         }
-                                    },
-                                )
-                            } else {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    T(option.label, IosFont.subheadline, Theme.Text.primary, align = TextAlign.Start)
-                                    option.detail?.let { detail ->
-                                        T(detail, IosFont.caption, Theme.Text.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
                                     }
                                 }
+                                if (editing == option.number) {
+                                    // The keyboard goes, and the choices come back,
+                                    // what was written kept for the row's next tap.
+                                    Box(
+                                        Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+                                            .pressable { stopEditing() }
+                                            .semantics { contentDescription = "Hide Keyboard" },
+                                        contentAlignment = Alignment.Center,
+                                    ) { Sym("keyboard.chevron.compact.down", IosFont.footnote.semibold, Theme.Text.secondary) }
+                                }
+                                AnimatedVisibility(
+                                    chosen == option.number,
+                                    enter = scaleIn(Motion.snappy(), initialScale = 0.3f) + fadeIn(Motion.snappy()),
+                                    exit = scaleOut(Motion.snappy(), targetScale = 0.3f) + fadeOut(Motion.snappy()),
+                                ) { Sym("checkmark", IosFont.footnote.bold, Theme.accent) }
                             }
-                            if (editing == option.number) {
-                                // The keyboard goes, and the choices come back,
-                                // what was written kept for the row's next tap.
-                                Box(
-                                    Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
-                                        .pressable { stopEditing() }
-                                        .semantics { contentDescription = "Hide Keyboard" },
-                                    contentAlignment = Alignment.Center,
-                                ) { Sym("keyboard.chevron.compact.down", IosFont.footnote.semibold, Theme.Text.secondary) }
-                            }
-                            AnimatedVisibility(
-                                chosen == option.number,
-                                enter = scaleIn(Motion.snappy(), initialScale = 0.3f) + fadeIn(Motion.snappy()),
-                                exit = scaleOut(Motion.snappy(), targetScale = 0.3f) + fadeOut(Motion.snappy()),
-                            ) { Sym("checkmark", IosFont.footnote.bold, Theme.accent) }
                         }
                     }
                 }
@@ -3398,6 +3433,8 @@ private fun AgentComposer(
     chat: AgentChatModel? = null,
     /** Carries an image annotated in the viewer to this field. */
     lightbox: Lightbox? = null,
+    /** Its height in the band it stands in. */
+    part: SettledPart? = null,
     /** The computer doesn't answer: a draft can be written, not sent. */
     offline: Boolean = false,
     placeholder: String = "Message",
@@ -3465,6 +3502,8 @@ private fun AgentComposer(
     val attachMenu = rememberMenuToggle()
     var takingPhoto by remember { mutableStateOf(false) }
     var draftFocus by remember { mutableIntStateOf(0) }
+    // A chat just started: its page's composer had the cursor, and this one has it now.
+    LaunchedEffect(Unit) { if (ComposerFocus.take(pane.id)) draftFocus += 1 }
     /** The sheet for a send the chat makes by itself later (the thread's
      *  ScheduledSendSheet): open, and the field's words it was opened with,
      *  null when it edits the one set. */
@@ -3472,6 +3511,10 @@ private fun AgentComposer(
     var scheduleWords by remember(pane.id) { mutableStateOf<String?>(null) }
     /** The agent's slash commands, read once "/" is typed. */
     var commands by remember(pane.id) { mutableStateOf<List<AgentCommand>?>(null) }
+    /** A long command list can hide every saved prompt below the fold (Discord: IceCodeNew). */
+    var prompts by remember(pane.id) { mutableStateOf<List<PromptInfo>?>(null) }
+    /** The blank of a prompt just picked, for the field to select. */
+    var blankSelection by remember(pane.id) { mutableStateOf<FieldSelection?>(null) }
     // The reader closed the list (Esc, a tap outside, Back): it stays
     // closed until the "/" is deleted and typed again. As on iOS.
     var slashClosed by remember { mutableStateOf(false) }
@@ -3483,6 +3526,11 @@ private fun AgentComposer(
         if (slashClosed && AgentCommand.slashQuery(text) == null && mentionSigil?.let { AgentCommand.mentionQuery(text, it) } == null) slashClosed = false
     }
     val slash = if (slashClosed) null else AgentCommand.slashQuery(text)
+    // Read apart from the commands: neither waits for the other. Asked again
+    // at the next "/" when the computer didn't answer.
+    LaunchedEffect(pane.id, slash != null) {
+        if (slash != null && prompts == null) prompts = agents.prompts()
+    }
     // The "@name" or "$name" being typed at the end, as on iOS.
     val mention = if (slashClosed || slash != null || mentionSigil == null) null else AgentCommand.mentionQuery(text, mentionSigil)?.first
     val listShown = slash != null || mention != null
@@ -3504,6 +3552,7 @@ private fun AgentComposer(
         val draft = AgentComposerDrafts.load(agents.pairingId, pane.id)
         if (text.isEmpty()) text = draft.first
         if (attachments.isEmpty()) attachments.addAll(draft.second)
+        blankSelection = AgentComposerDrafts.takeBlank(agents.pairingId, pane.id)
         // What came back while the chat was closed is in the draft; this says why.
         say(AgentUnsent.take(agents.pairingId, pane.id).lastOrNull())
     }
@@ -3540,6 +3589,7 @@ private fun AgentComposer(
             draftFocus += 1
         }
     }
+    var cameBack by remember { mutableStateOf<AgentWordsBack?>(null) }
     val latestText by rememberUpdatedState(text)
     val latestQuotes by rememberUpdatedState(quotes)
     // Words the agent never got, in front of what the field holds now; of
@@ -3560,6 +3610,9 @@ private fun AgentComposer(
             }
         }
         val last = back.lastOrNull() ?: return@LaunchedEffect
+        back.filter { it.text.isNotEmpty() }.takeIf { stash == null && it.isNotEmpty() }?.let {
+            cameBack = AgentWordsBack((cameBack?.id ?: 0) + 1, it.last().text)
+        }
         say(last)
         if (last.focuses && stash == null) draftFocus += 1
     }
@@ -3684,7 +3737,7 @@ private fun AgentComposer(
         val resolver = context.contentResolver
         val data = withContext(Dispatchers.IO) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() } ?: return
         val image = withContext(Dispatchers.Default) {
-            runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(data)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
+            runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
         } ?: return
         if (resolver.getType(uri) == "image/png") {
             upload(image, data, "image/png")
@@ -3794,7 +3847,7 @@ private fun AgentComposer(
                     HerdrSendOutcome.of(e)
                 }
                 if (outcome is HerdrSendOutcome.NotSent) {
-                    if (shown != null) chat?.unsend(shown)
+                    if (shown != null) chat?.unsend(shown, back = attached.isEmpty() && quoted.isEmpty())
                     Haptics.notify(Haptics.Notify.Error)
                     AgentUnsent.giveBack(
                         pairingId, pane.id,
@@ -3930,7 +3983,7 @@ private fun AgentComposer(
     }
 
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).animateContentSize(Motion.snappy(), alignment = Alignment.BottomCenter),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).settlesHeight(LocalReduceMotion.current, part),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // A send the chat makes by itself later (HerdrScheduledSend): what
@@ -4004,7 +4057,9 @@ private fun AgentComposer(
                 }
             }
         }
-        val chipsUp = (ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quotes.isEmpty()
+        // Not for the one frame a message that didn't go takes to come back
+        // into the box: they came up and went again, the page with them.
+        val chipsUp = (ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quotes.isEmpty() && unsent == null
         // Whether the chips leave room at their end for the scroll-to-bottom
         // arrow: measured, the chips' width against the row's.
         var chipRoom by remember { mutableStateOf(false) }
@@ -4044,7 +4099,19 @@ private fun AgentComposer(
                 if (commands == null) commands = AgentCommand.builtIn(pane.agent) + agents.commands(pane)
             }
             val all = commands ?: AgentCommand.builtIn(pane.agent)
-            SlashCommandList(AgentCommand.matching(last, if (onRewind != null) HerdrRewind.withCommand(all) else all)) { command ->
+            SlashCommandList(
+                AgentCommand.matching(last, if (onRewind != null) HerdrRewind.withCommand(all) else all),
+                prompts = PromptInfo.matching(last, prompts.orEmpty()),
+                // It fills the field, its first {{blank}} selected; Send sends it.
+                pickPrompt = { prompt ->
+                    Haptics.selection()
+                    text = prompt.content
+                    // One that is itself a "/name" would hold the list open.
+                    slashClosed = true
+                    blankSelection = FieldSelection.ofBlank(prompt.content, prompt.content)
+                    draftFocus += 1
+                },
+            ) { command ->
                 Haptics.selection()
                 if (onRewind != null && command.name == HerdrRewind.command.name) {
                     text = ""
@@ -4070,7 +4137,7 @@ private fun AgentComposer(
         val shownError = error
         val shownNotice = notice
         if (shownError != null) {
-            T(shownError, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
+            T(shownError, IosFont.caption, Theme.Text.destructive, Modifier.fadesIn().fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
         } else if (shownNotice != null) {
             T(shownNotice, IosFont.caption, Theme.Text.secondary, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
             LaunchedEffect(shownNotice) {
@@ -4131,8 +4198,9 @@ private fun AgentComposer(
                 val showOptimizeUndo = dictationIdle && !sending && promptOptimizer.canUndo
                 val trailingOptDp = (if (showOptimize) 30.dp else 0.dp) + (if (showOptimizeUndo) 30.dp else 0.dp)
                 Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
-                    AgentComposerField(
+                    CompositionLocalProvider(LocalBubbleHandover provides chat?.handover) { AgentComposerField(
                         text = text,
+                        cameBack = cameBack,
                         onTextChange = { text = it },
                         placeholder = if (editing != null) "Edit message" else placeholder,
                         modifier = Modifier.fillMaxWidth()
@@ -4147,6 +4215,7 @@ private fun AgentComposer(
                             // Inside the padding: the words' own box.
                             .onGloballyPositioned { wordsOrigin.rect = it.windowRect() },
                         focusRequest = focusRequest + draftFocus,
+                        select = blankSelection,
                         pieces = { ComposerMarks.agentPieces(it, commands ?: AgentCommand.builtIn(pane.agent), mentionSigil, mentions.orEmpty()) },
                         onReturn = { if (canSend) submit() },
                         onEscape = {
@@ -4158,7 +4227,7 @@ private fun AgentComposer(
                         onFocusLost = { if (listShown) slashClosed = true },
                     ) { images ->
                         for (image in images.take(6)) scope.launch { attach(image) }
-                    }
+                    } }
                     if (showOptimize || showOptimizeUndo) {
                         Row(
                             Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 6.dp),
@@ -4363,14 +4432,28 @@ private class ComposerStash(val paneID: String, val text: String, val attachment
  *  no keys, or a letter that moves a row down would scroll the list after it
  *  (postmortem/571). */
 @Composable
-internal fun SlashCommandList(commands: List<AgentCommand>, sigil: String = "/", pick: (AgentCommand) -> Unit) {
-    if (commands.isEmpty()) return
+internal fun SlashCommandList(
+    commands: List<AgentCommand>,
+    sigil: String = "/",
+    /** The computer's saved prompts, in a section of their own. */
+    prompts: List<PromptInfo> = emptyList(),
+    pickPrompt: (PromptInfo) -> Unit = {},
+    pick: (AgentCommand) -> Unit,
+) {
+    if (commands.isEmpty() && prompts.isEmpty()) return
     LazyColumn(
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
             .heightIn(max = 240.dp)
             .floatingChrome(RoundedCornerShape(22.dp)),
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
+        // First: an agent's own commands alone fill the panel, and prompts
+        // after them are out of sight.
+        if (prompts.isNotEmpty()) {
+            item { PickerSectionHeader("Prompts") }
+            items(prompts) { p -> PickerRow("text.quote", p.name, p.content) { pickPrompt(p) } }
+            if (commands.isNotEmpty()) item { PickerSectionHeader("Commands") }
+        }
         items(commands.size) { i ->
             val command = commands[i]
             Row(

@@ -185,6 +185,8 @@ export interface TurnContext {
     /** G7 4.3 step 3 part 3: the send carried a user message (Go's savedUserMessageId is null without one). */
     withUserMessage?: boolean;
     messages: UIMessage[];
+    /** Messages before ephemeralContext / QuickChat screen context injection, used for pre-turn tool/skill/memory analysis. */
+    analysisMessages?: UIMessage[];
     abortController: AbortController;
     workspacePath: string | null;
     workspaceHostId: string | null;

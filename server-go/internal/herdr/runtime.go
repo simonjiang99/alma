@@ -33,6 +33,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/gitprefs"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -100,6 +101,9 @@ type RuntimeOptions struct {
 	// WorktreesDir is options.worktreesDir, Settings → Projects → "Worktree
 	// folder" on this computer ("" or nil: the script's ~/alma/worktrees).
 	WorktreesDir func() string
+	// GitPrefs is options.gitPrefs, the Git workflow settings a new worktree
+	// is made with (nil: none).
+	GitPrefs func() gitprefs.Prefs
 	// WriteReplies is options.writeReplies, the tool model writing the
 	// replies a finished turn suggests (replies.go; nil: none, and clients
 	// fall back to their own).
@@ -186,6 +190,7 @@ type Runtime struct {
 	screenStreams map[string]map[*ScreenStream]bool
 	parkedHolds   *ParkedHolds
 	coreHold      func(terminal string, cols, rows int) ScreenHold
+	coreWatch     func(terminal string, changed func()) screenWatch
 	// coreCLI is Herdr Core's command and the environment that points it at
 	// the core Alma talks to (machines.go); nil without Herdr Core.
 	coreCLI func() (bin string, env []string)
@@ -356,6 +361,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		route = cb.Source
 		r.CoreIds = NewHerdrCoreIds(cb.Client.Call, r.Hub.Redecorate)
 		r.coreHold = func(terminal string, cols, rows int) ScreenHold { return cb.Client.Hold(terminal, cols, rows, nil) }
+		r.coreWatch = func(terminal string, changed func()) screenWatch { return cb.Client.Watch(terminal, changed) }
 		r.coreCLI = func() (string, []string) {
 			exe, _ := os.Executable()
 			env := CoreEnv(os.Environ(), runtime.GOOS, exe)
@@ -383,6 +389,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	r.Router.RawSnapshot = r.Hub.RawSnapshot
 	r.Router.Notify = r.Hub.Notify
 	r.Router.WorktreesDir = r.o.WorktreesDir
+	r.Router.GitPrefs = r.o.GitPrefs
 	r.Router.TuiFirst = r.o.NewWorkspacesOnTui
 
 	r.Use = &PaneUse{Now: r.o.Now}
@@ -411,6 +418,14 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		r.o.TranscriptPath = r.transcriptPath
 	}
 	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now, WakeShell: r.wakeShell, Notice: r.sleepNotice, SessionOf: r.heldAgySession, MachinePs: r.machinePs}
+	if r.CoreSource != nil {
+		r.Calls.PaneAccount = func(paneID string) AgentAccount {
+			if !isCoreID(paneID) {
+				return AgentAccount{}
+			}
+			return r.CoreSource.PaneAccount(paneID)
+		}
+	}
 	r.Calls.Prompted = func(pane, text string) {
 		if p := r.PaneSession(pane); p != nil && p.Val("agent") == "agy" {
 			r.agyQueue.prompted(pane, text, r.o.Now())

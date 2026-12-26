@@ -37,7 +37,10 @@ struct AgentError: LocalizedError {
         self.message = message
         self.code = code
     }
-    var errorDescription: String? { message }
+    var errorDescription: String? {
+        // The server's words are English (X: @elespitter).
+        code == "open_elsewhere" ? String(localized: "This conversation is open in another app, such as ChatGPT on that computer, so Codex can't write to it here. Close it there, then send again.") : message
+    }
     /// The message was refused because the agent waits on the person
     /// (`agent_blocked`; herdr-core's own "t13 is blocked (permission)").
     /// Those words are herdr-core's, never the user's to read (X: @_Orion0o).
@@ -831,6 +834,12 @@ final class AgentsModel {
         c.queryItems = items
         guard let r = try? await backend.get(c.string ?? c.path), r.isOK else { return [] }
         return (r.json?["commands"]?.array ?? []).compactMap(AgentCommand.init)
+    }
+
+    /// The prompts saved on this computer, for the "/" list; nil when it
+    /// doesn't answer.
+    func prompts() async -> [PromptInfo]? {
+        try? await AlmaAPI(backend: backend).prompts()
     }
 
     /// What the pane's agent takes after "@" or "$" (Claude Code's
@@ -3470,8 +3479,11 @@ final class AgentChatModel {
         [items.last { $0.kind == .user && !$0.queued }?.time, asked].compactMap { $0 }.max()
     }
 
-    /// The Mac didn't take it.
-    func unsend(_ id: String) {
+    /// The Mac didn't take it. `back`: its words are about to be the
+    /// field's again.
+    func unsend(_ id: String, back: Bool = false) {
+        guard let item = sending.first(where: { $0.id == id }) else { return }
+        handover.leave(.init(place: asChip.contains(id) ? .queue : .chat, key: id), text: item.text ?? "", back: back, flight: flight)
         sending.removeAll { $0.id == id }
     }
 

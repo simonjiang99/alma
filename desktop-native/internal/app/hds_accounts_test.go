@@ -372,3 +372,33 @@ func TestHdsAccountOnTheNewChatPage(t *testing.T) {
 	click("Work")
 	shot("newchat-menu-dark")
 }
+
+func TestHdsCodexAccountCatalog(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	a := New()
+	defer a.Close()
+	store, give := hdsAccountsStore(t)
+	give(map[string]any{"id": "a", "name": "Work", "agent": "codex"}, map[string]any{"id": "b", "name": "Private", "agent": "codex"})
+	cr := &hdsCreating{agent: "codex", store: store, lazy: true, ws: herdr.Workspace{ID: "hc:w1"}, cwd: "/project"}
+	for id, level := range map[string]string{"a": "ultra", "b": "low"} {
+		a.hdsLaunchPut(cr.host, "codex", cr.cwd, id, herdr.AgentLaunch{
+			Models:    []herdr.AgentModelOption{{ID: "demo", HasEfforts: true, Efforts: []string{level}}},
+			ModelArgs: []string{"--model", "{model}"}, EffortArgs: []string{"--effort", "{effort}"},
+		})
+	}
+	hdsRememberAccount("codex", "a")
+	first := a.hdsLaunchOf(cr, nil)
+	if first == nil || first.account != "a" || !first.loaded {
+		t.Fatal("saved account was not loaded")
+	}
+	first.setModel("demo")
+	first.setEffort("ultra")
+	cr.account = "b"
+	other := a.hdsLaunchOf(cr, nil)
+	if other == first || other.model != "demo" || other.effort != "" || other.opts.EffortsFor("demo")[0] != "low" {
+		t.Fatalf("stale choice: %+v", other)
+	}
+	if _, ok := a.hdsLaunchCached(cr.host, "codex", "/other", ""); ok {
+		t.Fatal("default account inherited another catalog")
+	}
+}

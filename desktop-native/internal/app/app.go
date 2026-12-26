@@ -175,7 +175,8 @@ type App struct {
 	po promptOptState // prompt optimization (prompt_optimize.go)
 
 	models        []api.Model
-	modelsGen     int // bumped on every models load (cmpLoadModels refetches capabilities)
+	modelsLoaded  bool // the model list has been fetched at least once
+	modelsGen     int  // bumped on every models load (cmpLoadModels refetches capabilities)
 	defaultModel  string
 	favoriteModel []string
 	collapsedProv []string // the model picker's folded providers (composer_model.go)
@@ -262,6 +263,7 @@ type App struct {
 	as *asService // Appshots (as_service.go)
 
 	ctxUsage map[string]*api.ContextUsage
+	ctxSeq   map[string]uint64
 	ctxKey   string
 
 	incognito bool
@@ -304,6 +306,7 @@ func New() *App {
 		selected:     map[string]bool{},
 		goneThreads:  map[string]bool{},
 		ctxUsage:     map[string]*api.ContextUsage{},
+		ctxSeq:       map[string]uint64{},
 		copiedAt:     map[string]time.Time{},
 		sidebarShown: true,
 		sidebarWidth: 260,
@@ -571,6 +574,7 @@ func (a *App) loadModels(c *api.Client) {
 			return
 		}
 		a.models = ms
+		a.modelsLoaded = true
 		a.modelsGen++
 	})
 }

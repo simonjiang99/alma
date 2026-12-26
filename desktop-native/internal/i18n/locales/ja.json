@@ -249,6 +249,8 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "noModel": "利用できるモデルがありません",
+        "openSettings": "設定を開く",
         "goalStrip": {
             "goalActive": "進行中の目標",
             "goalPaused": "一時停止中の目標",
@@ -380,6 +382,7 @@
             "cancelQuote": "引用を外す",
             "notePlaceholder": "この部分への返信…"
         },
+        "responseInterrupted": "応答が中断されました。上の内容は不完全な可能性があります。続けるにはメッセージを送信してください。",
         "workedFor": "作業時間 {{duration}}",
         "backgroundAgentsRunning": "バックグラウンドで {{count}} 個のエージェントが実行中 · 完了後に自動で続行",
         "title": "チャット",
@@ -1319,6 +1322,7 @@
             "herdrNewWorkspaces": "選んだ方が動いていないときは、もう一方を使います"
         },
         "language": "言語",
+        "languageSystem": "システムに従う",
         "theme": "テーマ",
         "save": "保存",
         "cancel": "キャンセル",
@@ -1918,6 +1922,11 @@
                 "allDesc": "すべての会話で利用可能なすべてのスキルを有効化",
                 "none": "スキルなし",
                 "noneDesc": "デフォルトでスキルを無効化（純粋な会話モード）"
+            },
+            "agentFollowUpBehavior": {
+                "title": "エージェントの作業中に Enter",
+                "agent": "エージェントに渡す",
+                "stop": "止めてから送信"
             },
             "followUpBehavior": {
                 "title": "フォローアップメッセージ",
@@ -4014,6 +4023,19 @@
         "git": {
             "title": "Git",
             "commitMessageLanguage": "コミットメッセージの言語",
+            "defaultRemote": "Git のデフォルトリモート",
+            "defaultRemoteDesc": "空欄の場合や指定したリモートがない場合は、Alma が自動で選びます。",
+            "defaultBaseBranch": "デフォルトのベースブランチ",
+            "defaultBaseBranchDesc": "プロジェクトの設定が優先されます。現在チェックアウトしている状態を使うには HEAD と入力します。",
+            "branchPrefix": "ブランチ名の接頭辞",
+            "branchPrefixDesc": "Alma が自動生成するブランチ名にのみ付けます。",
+            "pushAfterCommit": "コミット後に自動プッシュ",
+            "pushAfterCommitDesc": "デスクトップ版または Web 版の Git パネルでコミットすると、現在のブランチを自動でプッシュします。強制プッシュはしません。",
+            "commitInstructions": "コミットメッセージの生成指示",
+            "commitInstructionsDesc": "AI がコミットメッセージを生成するときの追加指示です。4,000 文字まで入力できます。",
+            "instructionsTooLong": "未保存です。指示を 4,000 文字以内にしてください。",
+            "invalidName": "未保存です。100 バイト以内の有効な Git 名を入力してください。",
+            "invalidPrefix": "未保存です。ブランチ名に使える接頭辞を 99 バイト以内で入力してください。",
             "poweredByAlma": "Powered by Alma バッジ",
             "poweredByAlmaDesc": "Alma が書く PR の説明、Issue、ドキュメントの末尾に小さなバッジを付けます",
             "leadFixCI": "CI の失敗はスレッドに直させる",
@@ -4243,7 +4265,10 @@
             "connect": "接続",
             "moreProviders": "その他のプロバイダー",
             "failed": "接続できませんでした: {{error}}",
-            "noModels": "このプロバイダーで利用できるモデルが見つかりませんでした。"
+            "noModels": "このプロバイダーで利用できるモデルが見つかりませんでした。",
+            "noEnabledTitle": "有効なモデルがありません",
+            "noEnabledBody": "チャットを始めるには、設定で少なくとも 1 つのモデルを有効にしてください。",
+            "enableModels": "設定でモデルを有効にする"
         },
         "heroTitle": "今日は何から始めますか？",
         "heroSubtitle": "思いつき、書きかけ、貼り付け — あとはAlmaにお任せください。",
@@ -5190,6 +5215,7 @@
             "saving": "保存中…"
         },
         "autoWorktreeBaseBranch": "ベースブランチ",
+        "autoWorktreeBaseBranchDescription": "ブランチ名または HEAD（現在のチェックアウト）を入力します。空欄の場合は「高度」のベースブランチを使い、未設定なら Alma が選びます。",
         "refresh": "更新"
     },
     "github": {
@@ -5746,6 +5772,9 @@
         "tabTools": "ツール",
         "moreTabs": "その他のタブ",
         "preparingWorkspace": "ワークスペースを準備中…",
+        "noWorkspaceTitle": "ワークスペースがありません",
+        "noWorkspaceDetail": "このチャットはフォルダーに接続されていません。フォルダーを選ぶと、ファイルの閲覧、変更の確認、ターミナルが使えます。",
+        "noWorkspaceAction": "フォルダーを選択…",
         "selectFileToPreview": "プレビューするファイルを選択",
         "writing": "書き込み中...",
         "noFilesYet": "まだファイルがありません。AI がここにファイルを作成します。",
@@ -5800,6 +5829,11 @@
         "insertions": "{{n}} 行追加(+)",
         "deletions": "{{n}} 行削除(-)",
         "failedCreateCommit": "コミットの作成に失敗",
+        "commitPushFailed": "ローカルにコミットしましたが、プッシュに失敗しました。",
+        "commitNotPushed": "ローカルにコミットしました。Git リモートを追加してからプッシュしてください。",
+        "commitBranchChanged": "ローカルにコミットしました。プッシュする前にブランチを確認してください。",
+        "commitReadFailed": "ローカルにコミットしましたが、読み取れませんでした。プッシュする前に Git の履歴を確認してください。",
+        "retryPush": "プッシュを再試行",
         "failedGenerateCommitMessage": "コミットメッセージの生成に失敗",
         "commitMessagePlaceholder": "コミットメッセージ...",
         "generateCommitMessage": "AI でコミットメッセージを生成",
@@ -6998,17 +7032,19 @@
             "title": "ワークツリー",
             "on": "新しいチャットごとに専用のワークツリーを使う",
             "base": "ベースブランチ",
-            "basePlaceholder": "デフォルトブランチ",
+            "basePlaceholder": "自動",
             "failed": "ワークツリーの設定を変更できませんでした: {{error}}",
             "hint": "ワークツリー",
             "creating": "ワークツリーを作成中…",
             "fromBase": "{{base}} から",
             "fromDefault": "デフォルトブランチから",
+            "fromSetting": "ベースブランチから",
             "createFailed": "ワークツリーを作成できませんでした",
             "retry": "再試行",
             "without": "ワークツリーなしで開く",
             "ready": "新しいワークツリーチャット",
             "readyDefault": "最初のメッセージを送信すると、デフォルトブランチから新しいワークツリーが作成されます。",
+            "readySetting": "最初のメッセージを送信すると、ベースブランチから新しいワークツリーが作成されます。",
             "readyBase": "最初のメッセージを送信すると、{{base}} から新しいワークツリーが作成されます。",
             "opening": "チャットを開いています…",
             "startingAgent": "{{name}} を起動中…",
@@ -7168,8 +7204,8 @@
             "tooOld": "ここでエージェントを使うには、そのコンピュータの Alma をアップデートしてください。",
             "offline": "herdr が起動していません",
             "offlineDetail": "そのコンピュータで herdr を起動すると、エージェントがここに表示されます。",
-            "noWorkspaces": "ワークスペースがありません",
-            "noWorkspacesDetail": "作成すると、フォルダでエージェントを実行できます。"
+            "noWorkspaces": "ワークスペースがまだありません",
+            "noWorkspacesDetail": "まずフォルダのワークスペースを作成してから、その中でエージェントを起動します。"
         },
         "status": {
             "blocked": "入力待ち",
@@ -7213,7 +7249,7 @@
             "nothingWorking": "作業中のエージェントはありません",
             "nothingWorkingDetail": "ターンを実行中のエージェントがここに表示されます。",
             "noAgents": "エージェントはまだありません",
-            "noAgentsDetail": "サイドバー上部の新規ボタンから始めましょう。"
+            "noAgentsDetail": "サイドバー上部の新規ボタンから、ワークスペース内でエージェントを起動します。"
         },
         "remoteBrowser": {
             "title": "リモートブラウザ",
@@ -7420,7 +7456,8 @@
             "suggestionHint": "クリックで送信、右クリックで編集してから送信。",
             "interruptHint": "{{keys}} でエージェントを止めて送信",
             "blocked": "{{name}} が操作の確認を待っています。先に上で答えてください。",
-            "blockedScreen": "{{name}} はターミナルで選択を待っています。先にそちらで答えてください。"
+            "blockedScreen": "{{name}} はターミナルで選択を待っています。先にそちらで答えてください。",
+            "openElsewhere": "この会話は別のアプリ（そのコンピューターの ChatGPT など）で開かれているため、Codex はここから書き込めません。そちらで閉じてから、もう一度送信してください。"
         },
         "annotate": {
             "action": "注釈",
@@ -8270,6 +8307,7 @@
             "botsWithNew": "ボット（新着 {{count}}）",
             "rooms": "ルーム",
             "newRoom": "新しいルーム",
+            "resetOrder": "元の順序に戻す",
             "newRoomWith": "@{{slug}} と新しいルーム",
             "viewBubbles": "DM を吹き出しで表示",
             "viewChat": "DM を通常のチャット表示にする"

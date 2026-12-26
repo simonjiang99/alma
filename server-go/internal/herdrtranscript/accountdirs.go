@@ -30,6 +30,13 @@ func AccountDirsGen() uint64 {
 	return accountDirs.gen
 }
 
+// AccountClaudeDirs is a copy of the registered further Claude config folders.
+func AccountClaudeDirs() []string {
+	accountDirs.mu.Lock()
+	defer accountDirs.mu.Unlock()
+	return append([]string(nil), accountDirs.claude...)
+}
+
 func accountClaudeDirs() []string {
 	accountDirs.mu.Lock()
 	defer accountDirs.mu.Unlock()

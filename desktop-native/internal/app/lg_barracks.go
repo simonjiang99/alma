@@ -296,7 +296,7 @@ func (a *App) lgSlots(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
 	grid.Children(func() {
 		for i, sl := range s.Slots {
 			ui.Box(c.Key("cell-" + strconv.Itoa(i))).FillWidth().FillHeight().MinWidth(0).Children(func() {
-				if lgSlotCard(c, p, i, sl) && sl.Unit != nil {
+				if a.lgSlotCard(c, p, i, sl) && sl.Unit != nil {
 					x.unit = sl.Unit.ID
 				}
 				if i > 0 && i%cols != 0 && slices.Contains(s.Links, i-1) {
@@ -628,10 +628,7 @@ func (a *App) lgUnitRow(c *ui.Context, p *theme.Palette, u api.LegionUnit) bool 
 				ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(p.Primary).Tooltip(i18n.T("legion.perk.waiting", "a new ability to pick"))
 			}
 		})
-		who := lgRole(u.Role) + " · " + lgAgent(u.Agent)
-		if u.Model != "" {
-			who += " · " + u.Model
-		}
+		who := lgRole(u.Role) + " · " + a.lgAgentModel(u.Agent, u.Model)
 		if u.Computer != nil && u.Computer.Label != "" {
 			who += " · " + u.Computer.Label
 		}
@@ -665,10 +662,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 	title, desc := "", ""
 	if u != nil {
 		title = lgCallsign(u.Callsign)
-		desc = lgRole(u.Role) + " · " + lgAgent(u.Agent)
-		if u.Model != "" {
-			desc += " · " + u.Model
-		}
+		desc = lgRole(u.Role) + " · " + a.lgAgentModel(u.Agent, u.Model)
 		if u.Computer != nil && u.Computer.Label != "" {
 			desc += " · " + i18n.T("legion.unit.base", "on {{name}}", "name", u.Computer.Label)
 		}
@@ -823,11 +817,11 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 				// kit and lessons stay, the next operation starts it on the
 				// new one (Discord: Asty — alma to pi took a new recruit).
 				lgSection(c, p, "agent", i18n.T("legion.unit.agent", "Agent"), func() {
-					if v, ok := netSNativeSelect(c, p, "agent-sel", u.Agent, lgAgentOpts()); ok && v != u.Agent && st.busy == "" {
-						body := map[string]any{"agent": v, "effort": ""} // efforts are each agent's own words
-						if (v == "alma") != (u.Agent == "alma") {
-							body["model"] = "" // an Alma provider:model means nothing to a CLI agent, and back
-							x.modelBuf = ""
+					if agent, model, changed := a.lgAgentSelect(c, p, "agent-sel", u.Agent, u.Model); changed && st.busy == "" {
+						body := map[string]any{"agent": agent, "effort": ""}
+						if model != u.Model {
+							body["model"] = model
+							x.modelBuf = model
 						}
 						set(body)
 					}
@@ -1033,10 +1027,7 @@ func (a *App) lgPickDialog(c *ui.Context, p *theme.Palette) {
 					}
 					b.Transition(colorFade(hoverDuration)).Children(func() {
 						ui.Text(c, lgCallsign(u.Callsign)).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Shrink(0)
-						who := lgAgent(u.Agent)
-						if u.Model != "" {
-							who += " · " + u.Model
-						}
+						who := a.lgAgentModel(u.Agent, u.Model)
 						ui.Text(c, who).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 						ui.Spacer(c).Grow(1)
 						lgPips(c, p, u.Rank)
@@ -1098,14 +1089,8 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 				})
 			}
 			row("rc-agent", i18n.T("legion.unit.agent", "Agent"), func() {
-				if v, ok := netSNativeSelect(c, p, "rc-agent-sel", f.agent, lgAgentOpts()); ok {
-					if (v == "alma") != (f.agent == "alma") {
-						f.model = "" // an Alma provider:model means nothing to a CLI agent, and back
-					}
-					if v != f.agent {
-						f.effort = "" // efforts are each agent's own words
-					}
-					f.agent = v
+				if agent, model, changed := a.lgAgentSelect(c, p, "rc-agent-sel", f.agent, f.model); changed {
+					f.agent, f.model, f.effort = agent, model, ""
 				}
 			})
 			row("rc-model", i18n.T("legion.unit.model", "Model"), func() {
@@ -1411,8 +1396,41 @@ func (a *App) lgBaseOpRow(c *ui.Context, p *theme.Palette, b *api.LegionBases, o
 // lgAgentOpts are the agents a unit can run on.
 func lgAgentOpts() []selOpt {
 	opts := []selOpt{}
-	for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "alma"} {
+	for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "opencode", "alma"} {
 		opts = append(opts, selOpt{ag, lgAgent(ag)})
 	}
 	return opts
+}
+
+// Each ACP choice carries its first enabled model. The model picker can
+// then change it without changing the selected provider.
+func (a *App) lgAgentMenu(agent, model string) (string, []selOpt) {
+	selected := agent
+	if first, ok := a.lgACP(agent, model); ok {
+		selected = first.Key()
+	}
+	opts := lgAgentOpts()
+	seen := map[string]bool{}
+	for _, m := range a.lgModels() {
+		if m.ProviderType == "acp" && !seen[m.ProviderID] {
+			opts = append(opts, selOpt{m.Key(), lgACPName(m)})
+			seen[m.ProviderID] = true
+		}
+	}
+	return selected, opts
+}
+
+func (a *App) lgAgentSelect(c *ui.Context, p *theme.Palette, key, agent, model string) (string, string, bool) {
+	selected, opts := a.lgAgentMenu(agent, model)
+	v, ok := netSNativeSelect(c, p, key, selected, opts)
+	if !ok || v == selected {
+		return agent, model, false
+	}
+	if strings.Contains(v, ":") {
+		return "alma", v, true
+	}
+	if v == "alma" || agent == "alma" {
+		model = "" // An Alma provider:model means nothing to a CLI agent, and back.
+	}
+	return v, model, true
 }
