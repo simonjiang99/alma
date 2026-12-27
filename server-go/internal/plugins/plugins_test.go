@@ -908,6 +908,14 @@ func TestManifestVerdicts(t *testing.T) {
 	if _, vd := parseManifest([]byte(manifestJSON("bad id!", "1.0.0", ""))); vd != invalid {
 		t.Fatal("bad id")
 	}
+	for _, id := range []string{".", "..", "..."} {
+		if _, vd := parseManifest([]byte(manifestJSON(id, "1.0.0", ""))); vd != invalid {
+			t.Errorf("id %q is a plugin's name", id)
+		}
+	}
+	if _, vd := parseManifest([]byte(manifestJSON("a.b", "1.0.0", ""))); vd != valid {
+		t.Error("a dot in an id")
+	}
 	if _, vd := parseManifest([]byte(manifestJSON("ok", "1.0", ""))); vd != invalid {
 		t.Fatal("bad version")
 	}

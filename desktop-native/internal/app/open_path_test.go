@@ -493,6 +493,37 @@ func TestOpenPathDeepLinkAndErrors(t *testing.T) {
 	}
 }
 
+func TestOpenPathLinkStaysHere(t *testing.T) {
+	if openPathIsAway("//server/share", "/", "darwin") {
+		t.Error("only Windows reaches a server by its path")
+	}
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths are cleaned by Windows")
+	}
+	for p, away := range map[string]bool{
+		`file://server/share`:            true,
+		`file://server/share/a.txt`:      true,
+		`file:////server/share`:          true,
+		`\\server\share`:                 true,
+		`//server/share`:                 true,
+		`/\server\share`:                 true,
+		`\\?\UNC\server\share`:           true,
+		`\\.\pipe\x`:                     true,
+		`\\wsl.localhost.example.com\a`:  true,
+		`C:\Users\me`:                    false,
+		`C:/Users/me`:                    false,
+		`file:///C:/Users/me`:            false,
+		`file://localhost/C:/Users/me`:   false,
+		`\\?\C:\Users\me`:                false,
+		`\\wsl.localhost\Ubuntu\home\me`: false,
+		`\\wsl$\Ubuntu\home\me`:          false,
+	} {
+		if got := openPathIsAway(p, `C:\Users\me`, "windows"); got != away {
+			t.Errorf("%s: away = %v, want %v", p, got, away)
+		}
+	}
+}
+
 func TestOpenPathsFromArgs(t *testing.T) {
 	root := t.TempDir()
 	subDir := filepath.Join(root, "proj")

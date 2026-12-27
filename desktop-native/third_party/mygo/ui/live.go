@@ -37,3 +37,11 @@ func (rt *engine) repaintLive() {
 		rt.changed()
 	}
 }
+
+// Occluded reports whether nothing of the window shows on screen, so that
+// it draws no frame when asked for one (holdFrame). It runs on the UI
+// thread.
+func (s Services) Occluded() bool {
+	rt := s.owner.Value()
+	return rt != nil && !rt.closed && rt.host.occluded()
+}

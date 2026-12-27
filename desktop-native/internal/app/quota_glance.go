@@ -307,6 +307,9 @@ func (g *quotaGlance) togglePin(id string) {
 // quotaTip is a mark's line in the tooltip.
 func quotaTip(q *api.QuotaAccount, now time.Time) string {
 	s := q.Name
+	if q.Label != "" {
+		s += " · " + q.Label
+	}
 	if _, by, ok := quotaLeft(q); ok {
 		s += " · " + gwQuotaWindowName(by) + " · " + brOaClT("left", "{{pct}} left", "pct", brOaPct(math.Round(100-by.Used)))
 		if by.ResetsAt != "" {
@@ -529,6 +532,9 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 			quotaIcon(c, p, q, 14)
 			ui.Text(c, q.Name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).NoWrap().Shrink(0)
 			who := q.Account
+			if q.Label != "" {
+				who = q.Label
+			}
 			if q.Plan != "" {
 				who = strings.TrimPrefix(who+" · "+q.Plan, " · ")
 			}

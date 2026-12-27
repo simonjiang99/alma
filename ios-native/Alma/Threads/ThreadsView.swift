@@ -521,7 +521,7 @@ struct ThreadsView: View {
 
     /// Projects a new chat can be started in: root, durable workspaces.
     private var projects: [Workspace] {
-        ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
+        app.orderedProjects
     }
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -551,10 +551,8 @@ struct ThreadsView: View {
         // Background runs are off the list (the foot has a row for them),
         // unless the reader kept one; a search finds them.
         guard !q.isEmpty else { return base.filter { calls.contains($0.id) || !Self.tucked($0, favorited: app.isFavorited($0)) } }
-        return base.filter { t in
-            t.displayTitle.localizedCaseInsensitiveContains(q)
-                || (app.workspace(for: t)?.displayName.localizedCaseInsensitiveContains(q) ?? false)
-        }
+        let search = ChatSearch(q, projects: app.threadProjects)
+        return base.filter(search.finds)
     }
 
     /// What `rows` lays out, worked out over every chat.
@@ -1040,7 +1038,12 @@ struct ThreadsView: View {
                             // the left, where its button is (Discord: 顺子).
                             .background(LeadingPush(firstIsLeading: { [personalHomeShown, path = $path] in
                                 personalHomeShown && path.wrappedValue.first == PersonalRoute.threads
-                            }).frame(width: 0, height: 0))
+                            }, list: LeadingPush.List(mayCome: { [personalHomeShown, path = $path] in
+                                personalHomeShown && path.wrappedValue.isEmpty
+                            }, set: { [path = $path] on in
+                                let to = on ? [PersonalRoute.threads] : []
+                                if path.wrappedValue != to { path.wrappedValue = to }
+                            })).frame(width: 0, height: 0))
                     }
                     // The tabs only over the list: her conversation and an
                     // open chat have their composer at the foot. Set on the
@@ -1134,7 +1137,11 @@ struct ThreadsView: View {
         .onChange(of: shownLive, initial: true) { _, now in
             if let now, now != shownKept { shownKept = now }
         }
-        .onChange(of: path) { _, now in
+        .onChange(of: path) { old, now in
+            // A page laid over Alma's home lets go of its keyboard. Left with
+            // the focus, UIKit raises it again as home comes back, SwiftUI
+            // isn't told, and the composer stays behind it (PM-701).
+            if personalHomeShown, old.isEmpty, !now.isEmpty { hideKeyboard() }
             app.chatListOpen = now.first == PersonalRoute.threads
             // Written only when it changes: each write tells every
             // @AppStorage in the app, and herdr's list (with a dozen of them)
@@ -1310,7 +1317,7 @@ struct ThreadsView: View {
                 ComputerSheet(live: desktop) { self.desktop = nil }
             }
             .addMacSheet(held($addingMac, onPage: true))
-            .sheet(isPresented: held($creatingProject, onPage: true)) { newProjectSheet }
+            .apartSheet(isPresented: held($creatingProject, onPage: true)) { newProjectSheet }
         }
     }
 
@@ -1602,8 +1609,12 @@ struct ThreadsView: View {
             .onChange(of: app.revealRepliesTick) {
                 guard !needsYou.isEmpty || !newReplies.isEmpty else { return }
                 let waiting = Set((needsYou + newReplies).map(\.id))
-                guard let line = listLines.first(where: { $0.chat.map { waiting.contains($0.thread.id) } ?? false }) else { return }
-                withAnimation(Motion.snappy) { proxy.scrollTo(line.id, anchor: .center) }
+                let lines = listLines
+                guard let at = lines.firstIndex(where: { $0.chat.map { waiting.contains($0.thread.id) } ?? false }) else { return }
+                // A long way is cut: every row a slide passes is built in its
+                // first frame, here in the middle of the page sliding away
+                // (postmortem 689).
+                withAnimation(listHold.nearTop && at < 30 ? Motion.snappy : nil) { proxy.scrollTo(lines[at].id, anchor: .center) }
             }
         }
         .threadsListStyle(sidebar: inSidebar)
@@ -1882,6 +1893,9 @@ struct ThreadsView: View {
             // titles, and while refreshing the spinner in the room it opens
             // up. Pulling moves the list underneath, not this.
             VStack(spacing: 0) {
+                // No bar over the list: some air, which the titles keep
+                // once they are stuck at the top.
+                if listRaised { Color.clear.frame(height: RaisedList.air) }
                 if headerInPage { listHeader }
                 if inSidebar {
                     if facesShown { faces.padding(.top, 4).padding(.bottom, 12) }
@@ -1908,20 +1922,20 @@ struct ThreadsView: View {
         .computerCover(item: held($desktop, onPage: false)) { desktop in
             ComputerSheet(live: desktop) { self.desktop = nil }
         }
-        .sheet(isPresented: $reordering) { ProjectOrderView() }
-        .sheet(isPresented: $managingBots) { BotsDirectorySheet() }
-        .sheet(isPresented: $orderingBots) { BotsOrderView() }
-        .sheet(isPresented: $creatingBot) { CreateBotSheet() }
+        .apartSheet(isPresented: $reordering, size: .half) { ProjectOrderView() }
+        .apartSheet(isPresented: $managingBots) { BotsDirectorySheet() }
+        .apartSheet(isPresented: $orderingBots, size: .half) { BotsOrderView() }
+        .apartSheet(isPresented: $creatingBot) { CreateBotSheet() }
         .alert(botsError ?? "", isPresented: Binding(get: { botsError != nil }, set: { if !$0 { botsError = nil } })) {
             Button("OK", role: .cancel) {}
         }
-        .sheet(item: $newRoom) { r in
+        .apartSheet(item: $newRoom) { r in
             // The new room opens, as the desktop's New room does.
             CreateRoomSheet(preselect: r.botId) { tid in app.requestedThreadId = tid }
         }
         .addMacSheet(held($addingMac, onPage: false))
-        .sheet(isPresented: held($creatingProject, onPage: false)) { newProjectSheet }
-        .sheet(item: $foldersOf) { ws in
+        .apartSheet(isPresented: held($creatingProject, onPage: false)) { newProjectSheet }
+        .apartSheet(item: $foldersOf, size: .half) { ws in
             // A project on another host: its folders are typed, as the
             // phone can only walk this computer's.
             MoreFoldersSheet(title: ws.displayName, initial: ws.folders, browsable: ws.remoteHostId == nil) { paths in
@@ -2700,7 +2714,7 @@ struct ThreadsView: View {
                     .ignoresSafeArea()
                     .onTapGesture { closePalette() }
                     .transition(.opacity)
-                ChatPalette(chats: app.recentChats, project: { app.workspace(for: $0)?.displayName },
+                ChatPalette(chats: app.recentChats, projects: app.threadProjects,
                             onOpen: { id in closePalette(); app.requestedThreadId = id },
                             onNewChat: { closePalette(); newChat(in: nil) },
                             onClose: closePalette)

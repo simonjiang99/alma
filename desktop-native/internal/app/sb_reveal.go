@@ -1,6 +1,8 @@
 package app
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -118,6 +120,77 @@ func (a *App) sbRevealScroll() {
 		it := &s.projItems[i]
 		if it.kind == sbPKRow && a.sbThread(it.ti).ID == id {
 			s.projList.ScrollTo(i+s.projLead, ui.Center)
+			return
+		}
+	}
+}
+
+// sbProjectAdded follows adding dir as a project: made is the new one, nil
+// when the folder was one already. The list goes to it and lights its
+// header. The projects are by name and a new one has no chat, so it came
+// out of sight in a long list, and a folder added before did nothing at
+// all: people added the same project over and over (X: @Gordo_Cheung).
+func (a *App) sbProjectAdded(dir string, made *api.Workspace) {
+	if made != nil {
+		a.ux72Joined(made.ID) // ux72_spaces.go: into the workspace in view
+	}
+	a.sbFetchWorkspacesThen(func() {
+		ws := made
+		if ws == nil {
+			ws = openPathMatchDir(a.sb.workspaces, dir)
+		}
+		if ws != nil {
+			a.sbRevealProject(a.ux39Root(ws.ID))
+		}
+	})
+}
+
+// sbRevealProject shows the project id's header in the Projects tree. What
+// keeps the list to other projects gives way: the picked workspace to the
+// project's own, a one-off filter to all.
+func (a *App) sbRevealProject(id string) {
+	if id == "" || a.sidebarMode != "project" {
+		return
+	}
+	if a.ux39ScopeKey() != "" && !a.ux39In(id) {
+		if a.ux72Cur() != nil {
+			a.ux72Select(a.ux72SpaceOf(id))
+		} else {
+			a.ux39SetAll(nil)
+		}
+	}
+	a.sb.revealProj = id
+	a.sb.proj.rev++
+}
+
+// sbRevealProjPrep opens the empty projects' fold when the project to show
+// is in it.
+func (a *App) sbRevealProjPrep(groups []sbProjGroup, idleFrom int) {
+	s := &a.sb
+	if s.revealProj == "" {
+		return
+	}
+	for gi := idleFrom; gi < len(groups); gi++ {
+		if groups[gi].id == s.revealProj {
+			s.projIdleShown = true
+			return
+		}
+	}
+}
+
+// sbRevealProjScroll scrolls to the project's header, centred, and lights it.
+func (a *App) sbRevealProjScroll() {
+	s := &a.sb
+	id := s.revealProj
+	if id == "" {
+		return
+	}
+	s.revealProj = ""
+	for i := range s.projItems {
+		it := &s.projItems[i]
+		if it.kind == sbPKHeader && s.proj.groups[it.g].id == id {
+			s.projList.ScrollTo(i+s.projLead, ui.Center)
+			s.mo.hlProj, s.mo.hlProjAt = id, time.Time{} // the next frame starts it
 			return
 		}
 	}

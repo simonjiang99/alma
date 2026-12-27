@@ -5,12 +5,16 @@ package herdrtranscript
 // looks for a session looks there too, whether or not an agent of that
 // login runs right now.
 
-import "sync"
+import (
+	"path/filepath"
+	"sync"
+)
 
 var accountDirs struct {
 	mu            sync.Mutex
 	gen           uint64
 	claude, codex []string
+	names         map[string]string
 }
 
 // SetAccountDirs names the further Claude config folders and Codex homes.
@@ -20,6 +24,21 @@ func SetAccountDirs(claude, codex []string) {
 	accountDirs.gen++
 	accountDirs.claude = append([]string(nil), claude...)
 	accountDirs.codex = append([]string(nil), codex...)
+}
+
+// SetAccountNames tells what the person calls those logins, by folder.
+func SetAccountNames(names map[string]string) {
+	accountDirs.mu.Lock()
+	defer accountDirs.mu.Unlock()
+	accountDirs.names = names
+}
+
+// AccountName is what the person calls the login in dir, "" for one that is
+// none of the further logins.
+func AccountName(dir string) string {
+	accountDirs.mu.Lock()
+	defer accountDirs.mu.Unlock()
+	return accountDirs.names[filepath.Clean(dir)]
 }
 
 // AccountDirsGen changes whenever SetAccountDirs was called, for those who

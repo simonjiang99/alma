@@ -65,10 +65,13 @@ func TestHdcSuggestionGhost(t *testing.T) {
 			})
 		}, 640, 260)
 		d := s.draft(ps.key)
-		d.focus = true
+		d.text, d.focus = "", true // the light round's draft is kept
 		for i := 0; i < 40; i++ {
 			tt.Advance(16 * time.Millisecond)
 			tt.Frame()
+		}
+		if _, ok := tt.Find("Push it"); !ok || tt.HasText("Run the tests again") || tt.HasText("Run the  tests") {
+			t.Fatalf("the box shows the first and the chips the others: %q", tt.Texts())
 		}
 		artThumbShot(t, tt, "hdc-ghost-"+map[bool]string{false: "light", true: "dark"}[dark])
 		tt.Key(0, ui.KeyTab)

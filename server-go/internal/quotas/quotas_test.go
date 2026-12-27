@@ -107,6 +107,51 @@ func TestCodexHomesWithOneLogin(t *testing.T) {
 	}
 }
 
+// Two Codex logins are two rows that can be told apart, in the homes' order,
+// also when both were first used at the same moment.
+func TestCodexLoginsHaveTheirNames(t *testing.T) {
+	own, work, again, now := t.TempDir(), t.TempDir(), t.TempDir(), time.Now()
+	login := func(home, account string) {
+		write(t, filepath.Join(home, "auth.json"), `{"tokens":{"account_id":"`+account+`"}}`, now)
+	}
+	login(own, "one")
+	login(work, "two")
+	login(again, "one")
+	reset := now.Add(2 * time.Hour)
+	write(t, session(own, now, "a"), meta("openai")+limits(now.Add(-3*time.Minute), "codex", 10, 10, reset), now)
+	write(t, session(work, now, "b"), meta("openai")+limits(now.Add(-2*time.Minute), "codex", 20, 20, reset), now)
+	write(t, session(again, now, "c"), meta("openai")+limits(now.Add(-time.Minute), "codex", 30, 30, reset), now)
+	name := "Work"
+	s := &Service{
+		Sources: []Source{Codex(func() []string { return []string{own, work, again} }, nil)},
+		Label: func(dir string) string {
+			switch dir {
+			case own:
+				return ""
+			case work:
+				return name
+			}
+			return "again"
+		},
+	}
+	got, _ := s.Accounts(context.Background(), false)
+	if len(got) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	// The third home is the first one's login: its newer numbers, one row.
+	if got[0].Label != "" || got[0].Windows[0].Used != 30 || got[1].Label != "Work" || got[1].Windows[0].Used != 20 {
+		t.Fatalf("%+v", got)
+	}
+	was := got[1].id()
+	if got[0].id() == was {
+		t.Error("both logins have the same id")
+	}
+	name = "Office"
+	if got, _ = s.Accounts(context.Background(), false); got[1].Label != "Office" || got[1].id() != was {
+		t.Errorf("after the new name: %+v, id %s, was %s", got[1], got[1].id(), was)
+	}
+}
+
 // The answer of `codex app-server` to account/rateLimits/read.
 func codexAnswer(t *testing.T, week float64, reset time.Time) *jsonx.Object {
 	t.Helper()

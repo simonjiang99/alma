@@ -100,7 +100,9 @@ func (a *AgentAccounts) set(list []AgentAccount) {
 	clear(a.where)
 	clear(a.miss)
 	var claude, codex []string
+	names := map[string]string{}
 	for _, x := range list {
+		names[filepath.Clean(x.Dir)] = x.Name
 		if x.Agent == "claude" {
 			claude = append(claude, x.Dir)
 		} else {
@@ -108,6 +110,7 @@ func (a *AgentAccounts) set(list []AgentAccount) {
 		}
 	}
 	herdrtranscript.SetAccountDirs(claude, codex)
+	herdrtranscript.SetAccountNames(names)
 }
 
 // List is every account, in the order they were added. Not to be written.
@@ -373,7 +376,8 @@ func (a *AgentAccounts) Where(agent, session string) (id string, found bool) {
 // holds: whether the agent's folder dir has the session.
 func (a *AgentAccounts) holds(agent, dir, session string) bool {
 	if agent == "codex" {
-		return herdrtranscript.FindCodexTranscript(session, []string{dir}) != ""
+		file, _ := herdrtranscript.FindCodexRecord(session, []string{dir})
+		return file != ""
 	}
 	return herdrtranscript.ClaudeTranscriptIn(dir, session) != ""
 }

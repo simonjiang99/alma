@@ -142,7 +142,7 @@ func testE2EHdc2(t *testing.T, dark bool) {
 	tt := e.tt
 
 	// The restart bar: Claude wouldn't quit.
-	e.until(t, "idle transcript", func() bool { return tt.HasText("Run the tests") })
+	e.until(t, "idle transcript", func() bool { return e.offers("Run the tests") })
 	sel := sels["p2"]
 	sel.Store.RestartAgent(sel.Raw, "")
 	e.until(t, "restart failed", func() bool {

@@ -48,7 +48,7 @@ final class DuoRaisedListTests: XCTestCase {
             return ChatThread(.object(["id": .string("t\(i)"), "title": .string("Chat number \(i) about the build"),
                                        "createdAt": .string(at), "updatedAt": .string(at)]))!
         }, workspaces: [], labels: [])
-        let snap = DuoSideSwitchCostTests.bigSnapshot(tabs: 12)
+        let snap = DuoSideSwitchCostTests.bigSnapshot(tabs: 48)
         let backend = FakeHerdrBackend(reachable: true, snapshot: snap)
         app.useBackendForTesting(backend)
         app.devUseAgents(AgentsModel(backend: backend), snapshot: snap)
@@ -63,10 +63,33 @@ final class DuoRaisedListTests: XCTestCase {
         try body(app, window)
     }
 
+    private func list(_ w: UIWindow) throws -> UICollectionView {
+        let lists = views(w).compactMap { $0 as? UICollectionView }.filter { shown($0) && $0.convert($0.bounds, to: w).minX < 10 && $0.bounds.width > 200 }
+        return try XCTUnwrap(lists.max { $0.bounds.height < $1.bounds.height }, "no list")
+    }
+
+    private func scroll(_ w: UIWindow, to y: CGFloat) throws {
+        let list = try list(w)
+        list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y - list.adjustedContentInset.top), animated: false)
+        settle(0.8)
+    }
+
+    /// herdr's More, beside its heading.
+    private func more(_ w: UIWindow) throws -> CGRect {
+        let v = try XCTUnwrap(views(w).first { shown($0) && $0.accessibilityIdentifier == "herdrMore" }, "no More")
+        return v.convert(v.bounds, to: w)
+    }
+
+    /// Whether a touch there reaches the list's rows.
+    private func onRows(_ p: CGPoint, _ w: UIWindow) throws -> Bool {
+        let list = try list(w)
+        guard let hit = w.hitTest(p, with: nil) else { return false }
+        return hit.isDescendant(of: list)
+    }
+
     /// Where the list's first row starts, in the window.
     private func listTop(_ w: UIWindow) throws -> CGFloat {
-        let lists = views(w).compactMap { $0 as? UICollectionView }.filter { shown($0) && $0.convert($0.bounds, to: w).minX < 10 && $0.bounds.width > 200 }
-        let list = try XCTUnwrap(lists.max { $0.bounds.height < $1.bounds.height }, "no list")
+        let list = try list(w)
         // herdr's heading is its first section's header.
         let rows: [UIView] = list.visibleCells + list.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
         return try XCTUnwrap(rows.filter { $0.bounds.height > 1 }.map { $0.convert($0.bounds, to: w).minY }.min(), "an empty list")
@@ -95,7 +118,8 @@ final class DuoRaisedListTests: XCTestCase {
             print("DUORAISED empty top=\(top) safe=\(safe) bars=\(listBars(w)) rail=\(rail(w).map { "\($0.0)@\(Int($0.1.minY))" })")
             shot(w, "duo-raised-empty")
             XCTAssertTrue(listBars(w).isEmpty, "the list still has a bar: \(listBars(w))")
-            XCTAssertLessThanOrEqual(top, safe + 12, "a blank strip over the list")
+            // Some air, level with the page's own buttons, and no more.
+            XCTAssertEqual(top, safe + RaisedList.air, accuracy: 1.5, "the faces' room at the top")
 
             app.requestedThreadId = "t3"
             settle(1.5)
@@ -104,13 +128,32 @@ final class DuoRaisedListTests: XCTestCase {
             shot(w, "duo-raised-chat")
             XCTAssertTrue(listBars(w).isEmpty, "a chat open gave the list its bar back: \(listBars(w))")
             XCTAssertEqual(open, top, accuracy: 0.5, "opening a chat moved the list")
+            try scroll(w, to: 700)
+            shot(w, "duo-raised-scrolled")
+            XCTAssertFalse(try onRows(CGPoint(x: 160, y: safe + RaisedList.air / 2), w), "rows in the room over the titles")
+            try scroll(w, to: 0)
 
             app.devSideRequest = .herdr
             settle(1.5)
             shot(w, "duo-raised-herdr")
             XCTAssertTrue(listBars(w).isEmpty, "herdr's list still has a bar: \(listBars(w))")
-            let agents = try listTop(w)
-            XCTAssertLessThanOrEqual(agents, safe + 12, "a blank strip over herdr's list")
+            let agents = try listTop(w), dots = try more(w)
+            XCTAssertEqual(dots.midY, safe + RaisedList.air + 22, accuracy: 1.5, "the heading's room at the top")
+            XCTAssertLessThanOrEqual(agents, dots.maxY + 12, "a blank strip under herdr's heading")
+
+            // Scrolled, the heading with the workspaces' menu stays.
+            let title = CGPoint(x: 80, y: dots.midY)
+            XCTAssertFalse(try onRows(title, w), "the heading is one of the rows")
+            try scroll(w, to: 700)
+            shot(w, "duo-raised-herdr-scrolled")
+            XCTAssertEqual(try more(w), dots, "the heading went away with the rows")
+            XCTAssertFalse(try onRows(title, w), "rows over the heading")
+            XCTAssertFalse(try onRows(CGPoint(x: dots.midX, y: dots.midY), w), "rows over More")
+            let under = try list(w)
+            XCTAssertGreaterThanOrEqual(under.convert(under.bounds, to: w).minY, dots.maxY - 0.5, "rows go on behind the heading")
+            XCTAssertTrue(try onRows(CGPoint(x: 160, y: 300), w), "no rows to scroll")
+            try scroll(w, to: 0)
+            XCTAssertEqual(try listTop(w), agents, accuracy: 0.5, "the list didn't come back to its top")
             print("DUORAISED herdr bars=\(listBars(w)) rail=\(rail(w).map { "\($0.0)@\(Int($0.1.minY))" })")
         }
     }

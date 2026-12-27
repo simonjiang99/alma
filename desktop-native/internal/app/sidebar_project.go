@@ -808,6 +808,7 @@ func (a *App) sbProjBuild() {
 	idleN := a.ux25IdleGroups(groups, now) // ux25_idleproj.go: the empty ones go last
 	idleFrom := len(groups) - idleN
 	revealing := s.revealID != "" && a.sbRevealPrep(groups, idleFrom) // sb_reveal.go
+	a.sbRevealProjPrep(groups, idleFrom)
 
 	merged := map[string]bool{}
 	for i := range s.workspaces {
@@ -997,6 +998,7 @@ func (a *App) sbProjBuild() {
 	if revealing {
 		a.sbRevealScroll()
 	}
+	a.sbRevealProjScroll()
 }
 
 // sbProjOrder is settings.ui.projectSidebarOrder.
@@ -1076,12 +1078,10 @@ func (a *App) sbAddProject() {
 			a.update(func() { a.showError(err.Error()) })
 			return
 		}
-		a.update(func() {
-			if err == nil && ws != nil {
-				a.ux72Joined(ws.ID) // ux72_spaces.go: into the workspace in view
-			}
-			a.sbFetchWorkspaces()
-		})
+		if err != nil {
+			ws = nil
+		}
+		a.update(func() { a.sbProjectAdded(path, ws) })
 	}, nil)
 }
 
@@ -1793,7 +1793,9 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		// Magpie's side-nav row: no edge and no ground, --pill under the
 		// pointer, open or shut alike.
 		h.Border(1, ui.Color{})
-		if hov {
+		if a.sb.mo.hlProj == g.id && g.id != "" {
+			h.Background(p.Foreground.Alpha(.09)) // just added: sb_reveal.go
+		} else if hov {
 			h.Background(sbHoverFill(p))
 		}
 		a.sbmoStickyStyle(h, p)
@@ -2157,7 +2159,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			// × (22) and the armed Delete would make the row taller under
 			// the pointer and push the rows below down.
 			ui.Row(c).Shrink(0).Height(16.25).MarginStart(4.875).AlignItems(ui.Center).Children(func() {
-				delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
+				if a.armedDelete != id { // armed, Delete holds the row's end alone (threadRow)
+					delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
+				}
 				delClicked = a.deleteButton(c, p, id) || delClicked
 			})
 		case a.threadUnread(id):

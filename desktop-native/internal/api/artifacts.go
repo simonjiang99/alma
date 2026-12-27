@@ -425,7 +425,17 @@ func (c *Client) ArtTerminalCreate(ctx context.Context, workspaceID, threadID, n
 // the workspace ("": the workspace's own); a server that predates the field
 // starts in the workspace's.
 func (c *Client) ArtTerminalCreateIn(ctx context.Context, workspaceID, threadID, name, cwd string) (string, error) {
+	return c.ArtTerminalCreateAt(ctx, workspaceID, threadID, name, cwd, 0, 0)
+}
+
+// ArtTerminalCreateAt is ArtTerminalCreateIn with the grid the terminal is
+// drawn at, so its shell starts at that size (0: not known, the server's
+// 80x24; a server that predates the fields starts there too).
+func (c *Client) ArtTerminalCreateAt(ctx context.Context, workspaceID, threadID, name, cwd string, cols, rows int) (string, error) {
 	body := map[string]any{"workspaceId": workspaceID, "threadId": nil}
+	if cols > 0 && rows > 0 {
+		body["cols"], body["rows"] = cols, rows
+	}
 	if cwd != "" {
 		body["cwd"] = cwd
 	}

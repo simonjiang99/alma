@@ -61,6 +61,8 @@ type threadState struct {
 	loading           bool
 	fetching          int  // thread fetches in flight
 	stale             bool // refetchLive: changed while off screen; read again when drawn
+	readTries         int  // readAgain: reads in a row that failed over messages on screen
+	readAgainSet      bool // readAgain: one is waiting
 	slow              bool // the loading watchdog has fired: say it is still loading
 	gaveUp            bool // the watchdog stopped: say so, with Retry
 	err               string
@@ -81,11 +83,13 @@ type App struct {
 	post       func(func()) // tests: where update sends work when there is no window
 	postQuiet  func(func()) // tests: where updateIf sends it, not redrawing
 	qh         quitHold     // ux14_quithold.go
+	msgPass    msgPass      // msg_pass.go
 	client     *api.Client
 	swarmBell  hdcBell // hdc_swarm.go: rung on swarm_changed
 	socket     *api.Socket
 	ctx        context.Context
 	cancel     context.CancelFunc
+	looks      idleLooks                   // what a poll asks before it wakes the UI thread (idle_looks.go)
 	picFrame   atomic.Uint64               // monotonic UI frame counter for image-cache pinning (mem_cache.go)
 	sf         sfState                     // which chats a frame drew, for streamed deltas (sf_frames.go)
 	hds        hdsState                    // herdr side (hds_state.go)
@@ -367,6 +371,7 @@ func (a *App) update(fn func()) {
 	case a.win != nil:
 		a.win.Update(func() {
 			fn()
+			a.looks.updates.Add(1)
 			a.ux22AwakeSync()
 			if a.sw.win != nil {
 				a.sw.win.Invalidate() // the Settings window reads the same state
@@ -374,9 +379,10 @@ func (a *App) update(fn func()) {
 			a.gwInvalidate() // so do the secondary windows (gw_state.go)
 		})
 	case a.post != nil:
-		a.post(func() { fn(); a.ux22AwakeSync() })
+		a.post(func() { fn(); a.looks.updates.Add(1); a.ux22AwakeSync() })
 	default:
 		fn()
+		a.looks.updates.Add(1)
 		a.ux22AwakeSync()
 	}
 }
@@ -409,18 +415,21 @@ func (a *App) updateMainOnly(fn func()) {
 	case a.win != nil:
 		a.win.Update(func() {
 			fn()
+			a.looks.updates.Add(1)
 			a.ux22AwakeSync()
 		})
 	case a.post != nil:
-		a.post(func() { fn(); a.ux22AwakeSync() })
+		a.post(func() { fn(); a.looks.updates.Add(1); a.ux22AwakeSync() })
 	default:
 		fn()
+		a.looks.updates.Add(1)
 		a.ux22AwakeSync()
 	}
 }
 
 // onSocketEvent takes an event of /ws/threads, from the socket's goroutine.
 func (a *App) onSocketEvent(ev api.Event) {
+	ev.Read()
 	if ev.Type == "message_delta" && a.win != nil {
 		a.sfDelta(ev) // sf_frames.go: a frame only for a chat on screen
 		return
@@ -495,7 +504,8 @@ func (a *App) refreshAll() {
 	a.fetchThreads()
 	a.botsRefresh()
 	a.sb.pers.stale = true // and which is Alma's (sidebar_personal.go)
-	for id := range a.states {
+	for id, ts := range a.states {
+		ts.readTries = 0
 		a.refetchLive(id)
 	}
 }
@@ -523,7 +533,7 @@ func (a *App) fetchThreads() {
 	if c == nil {
 		return
 	}
-	seq := a.threadsFetchSeq.Add(1)
+	seq, asked := a.threadsFetchSeq.Add(1), time.Now()
 	// The list honors Show External Chats from the first fetch: a kept
 	// "on" left channel chats (Telegram…) out after a start or reload
 	// until the More menu was opened (Discord: doraemon).
@@ -546,6 +556,8 @@ func (a *App) fetchThreads() {
 					live = append(live, t)
 				}
 			}
+			a.ux34Adopt(live, asked)
+			a.ux34ShareOld(c)
 			a.threads = live
 			a.threadsReady = true
 			a.ux25SettleLoaded()  // ux25_autosettle.go
@@ -836,8 +848,10 @@ func (a *App) fetchThread(id string) {
 				}
 				log.Printf("[thread-load] error thread=%s elapsedMs=%d err=%v", id, elapsed.Milliseconds(), err)
 				ts.err = err.Error()
+				a.readAgain(ts)
 				return
 			}
+			ts.readTries = 0
 			ts.err, ts.gaveUp, ts.slow = "", false, false
 			stitched := a.ltStitch(ts, snap)
 			if elapsed > threadLoadSlowLog {
@@ -846,6 +860,39 @@ func (a *App) fetchThread(id string) {
 			a.applySnapshot(ts, stitched, requestedAt)
 		})
 	}()
+}
+
+// How long readAgain waits before the first try, at most, and how many times it
+// tries. A connection that comes back later reads every thread anyway
+// (refreshAll).
+var (
+	readAgainFirst = time.Second
+	readAgainMax   = 30 * time.Second
+	readAgainTries = 10
+)
+
+// readAgain asks for a thread again after a read of it failed over messages
+// already on screen. That read was asked for because they may have changed
+// where the socket couldn't say so, as after a reconnect to another computer;
+// dropped, it left the first half of a reply on screen until Alma was started
+// again (Discord: watsonldac). With no messages to show, the pane says what went
+// wrong itself, with Retry (gb1Watch).
+func (a *App) readAgain(ts *threadState) {
+	if ts.data == nil || len(ts.data.Messages) == 0 || ts.readAgainSet || ts.readTries >= readAgainTries {
+		return
+	}
+	wait := min(readAgainFirst<<ts.readTries, readAgainMax)
+	ts.readTries++
+	ts.readAgainSet = true
+	time.AfterFunc(wait, func() {
+		a.update(func() {
+			ts.readAgainSet = false
+			if a.states[ts.id] != ts || a.ctx.Err() != nil || ts.err == "" || ts.fetching > 0 {
+				return // closed, or another read answered or is out
+			}
+			a.refetchLive(ts.id)
+		})
+	})
 }
 
 func (a *App) applySnapshot(ts *threadState, snap *api.ThreadWithMessages, requestedAt int64) {
@@ -1013,6 +1060,7 @@ func (a *App) mergeThreadMeta(t api.Thread) {
 		return
 	}
 	a.sbTouch()
+	a.ux34AdoptRow(&t, time.Now())
 	if neverListed(t) {
 		a.threads = slices.DeleteFunc(a.threads, func(x api.Thread) bool { return x.ID == t.ID })
 		return

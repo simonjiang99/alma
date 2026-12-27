@@ -393,6 +393,18 @@ type hdcE2E struct {
 	cur string
 }
 
+// offers is whether the open chat's empty box shows s as its ghost text,
+// which no text on the screen has: it is the field's placeholder.
+func (e *hdcE2E) offers(s string) bool {
+	st := e.a.hdcSt()
+	for key, ps := range st.panes {
+		if ps.suggestion != "" && hdcGhost(st.draft(key), herdr.ReplyChips(ps.suggestion, nil)) == s {
+			return true
+		}
+	}
+	return false
+}
+
 // idle plays d of frames. It builds the window first: a test that calls
 // the app directly (findKey, hdsOpenSearch) stands in for the key or click
 // that would have, and the herdr faces no longer build it every frame.
@@ -588,7 +600,7 @@ func testE2EHdc(t *testing.T, dark bool) {
 	// Idle with a suggestion.
 	e.cur = "p2"
 	tt.Frame()
-	e.until(t, "suggestion", func() bool { return tt.HasText("Run the tests") })
+	e.until(t, "suggestion", func() bool { return e.offers("Run the tests") })
 	tt.Move(640, 5)
 	e.idle(1200 * time.Millisecond)
 	shot(t, tt, "idle-"+scheme)

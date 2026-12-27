@@ -62,6 +62,9 @@ type ux34Side struct {
 	At int64 `json:"at,omitempty"`
 	// Agent is the coding agent's session it is about, nil for a thread's.
 	Agent *ux34Agent `json:"agent,omitempty"`
+	// Shared: the server has Parent, Base and Run as they are here, for the
+	// phones to read (ux34_side_sync.go).
+	Shared bool `json:"shared,omitempty"`
 }
 
 // ux34DockState hangs off artState so every App instance (and test) has
@@ -103,6 +106,8 @@ type ux34DockState struct {
 	read      map[string]string
 	opening   string
 	openingAt time.Time
+
+	sync ux34Sync // ux34_side_sync.go
 }
 
 const ux34Key = "alma:side-chats"
@@ -635,6 +640,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 
 	ux34Busy[draftKey] = true
 	cl := a.client
+	run := s.side.run[draftKey]
 	var wsID string
 	if parentThread != nil && parentThread.WorkspaceID != nil {
 		wsID = *parentThread.WorkspaceID
@@ -646,11 +652,12 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 		var tw *api.ThreadWithMessages
 		var err error
 		if lastMsgID != "" {
-			tw, err = cl.BranchThreadTitled(ctx, parentID, lastMsgID, name)
+			tw, err = cl.BranchSideChat(ctx, parentID, lastMsgID, name, run)
 		} else {
 			body := map[string]any{"title": name, "model": model}
 			if ref != nil {
 				body["sideChat"] = ref
+				body["side"] = map[string]any{"run": run}
 				if !ref.Away && ref.Cwd != "" {
 					if ws, werr := cl.ArtWorkspaceForPath(ctx, ref.Cwd); werr == nil && ws != nil {
 						wsID = ws.ID // the session's folder, for Read and its like
@@ -729,8 +736,13 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 			}
 			ts := a.state(tw.ID)
 			ts.data = tw
+			side := &ux34Side{Parent: parentID, Base: len(tw.Messages), Run: s.side.run[draftKey], Title: question, At: nowMs(), Agent: ref}
+			side.Shared = ux34Same(side, ux34RecordOf(tw.Metadata))
+			ux34Load()[tw.ID] = side
 			a.mergeThreadMeta(tw.Thread)
-			ux34Load()[tw.ID] = &ux34Side{Parent: parentID, Base: len(tw.Messages), Run: s.side.run[draftKey], Title: question, At: nowMs(), Agent: ref}
+			if !side.Shared { // an older server, or the switch flipped meanwhile
+				a.ux34Put(tw.ID)
+			}
 			a.ux34TabBecame(parentID, draftKey, tw.ID)
 			cmpHistory.Rename(draftKey, tw.ID)
 			if pendingReply != nil {
@@ -909,6 +921,7 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 		return
 	}
 
+	a.ux34Refresh(parentID)
 	activeKey := a.ux34ActiveKey(parentID)
 	a.ux34Strip(c, cp, parentID, a.ux34Tabs(parentID), activeKey)
 	activeKey = a.ux34ActiveKey(parentID) // the strip may have moved it
@@ -1141,6 +1154,7 @@ func (a *App) ux34SetCanRun(key string, on bool) {
 	if sd := ux34Of(key); sd != nil {
 		sd.Run = on
 		ux34Save()
+		a.ux34Put(key)
 		return
 	}
 	s := a.artSFor(false)

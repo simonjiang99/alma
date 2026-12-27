@@ -253,6 +253,11 @@ func (s *Service) archiveTranscript(w http.ResponseWriter, r *http.Request) (q m
 		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "unsupported_agent", "message", "no chat transcript for this archived chat")))
 		return nil, nil, "", true
 	}
+	found, err := rt.Transcripts.Unpacked(found)
+	if err != nil {
+		archiveReadFailed(w, r, err)
+		return nil, nil, "", true
+	}
 	s.chatInit()
 	return q, &herdrtranscript.Transcript{Path: found.Path, Format: found.Format, Images: s.chat.images}, found.SessionID, true
 }

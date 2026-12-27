@@ -286,7 +286,7 @@ struct BotIMRow: View {
         maxBubble.map { max(80, $0 - 2 * Self.padH) }
     }
 
-    private var images: [Part] { message.parts.filter { $0.kind == .file && ($0.mediaType ?? "").hasPrefix("image/") } }
+    private var images: [MessagePicture] { MessagePicture.all(of: message.parts.filter { $0.kind == .file }) }
     private var files: [Part] { message.parts.filter { $0.kind == .file && !($0.mediaType ?? "").hasPrefix("image/") } }
     /// The bubble's words, parsed once per look: mentions inline, machine
     /// blocks peeled off.
@@ -439,8 +439,8 @@ struct BotIMRow: View {
                              tint: info.side == .mine ? ink : .primary,
                              onTint: info.side == .mine ? fill : Color(uiColor: .systemBackground))
             }
-            ForEach(images) { part in
-                RemoteImage(url: part.url ?? "", maxHeight: 260)
+            ForEach(images) { picture in
+                RemoteImage(url: picture.url, maxHeight: 260, parts: picture.parts)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .frame(maxWidth: maxContent, alignment: info.side == .mine ? .trailing : .leading)
             }
@@ -464,9 +464,9 @@ struct BotIMRow: View {
                     .lineSpacing(Self.lineSpacing)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .sendFlightTarget(quoted ? flightKey : nil, bare: true)
                     // The chat's water passes here too, as through its Markdown.
                     .sendRippleLeaf()
+                    .sendFlightTarget(quoted ? flightKey : nil, bare: true)
             }
         }
         .padding(.horizontal, Self.padH)

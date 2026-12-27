@@ -481,11 +481,12 @@ func (a *App) ux34SessionMoved(host, from, to string) {
 		}
 	}
 	moved := false
-	for _, sd := range ux34Load() {
+	for id, sd := range ux34Load() {
 		if sd == nil || sd.Parent != old {
 			continue
 		}
 		moved = true
+		defer a.ux34Put(id) // once it says the session it is with now
 		sd.Parent = next
 		if sd.Agent != nil {
 			ref := *sd.Agent

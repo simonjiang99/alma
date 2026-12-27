@@ -396,8 +396,14 @@ type System struct {
 	typeset time.Duration
 	slowest SlowLayout
 
-	glyphs map[glyphKey]*atlasEntry
-	places map[placeKey]placement
+	// strikes holds the glyphs drawn, strike the one drawn from last, at
+	// strikeAt, and near the glyphs found last. alma patch
+	strikes  map[strikeKey]*strike
+	strike   *strike
+	strikeAt strikeKey
+	salt     uint32
+	near     [256]nearGlyph
+	places   map[placeKey]placement
 	// runs holds joined glyphs (GlyphRun).
 	runs  map[runKey]*atlasEntry
 	masks map[uint64]*atlasEntry
@@ -462,7 +468,6 @@ func newSystem() *System {
 		layouts:   map[Params]*cached{},
 		now:       time.Now().UnixNano(),
 		marks:     map[markKey]float32{},
-		glyphs:    map[glyphKey]*atlasEntry{},
 		places:    map[placeKey]placement{},
 		runs:      map[runKey]*atlasEntry{},
 		masks:     map[uint64]*atlasEntry{},
@@ -534,8 +539,7 @@ func (s *System) SetFontRendering(antialias, hinting, subpixels string) {
 		clear(s.fonts)
 		s.clearLayouts()
 		clear(s.marks)
-		clear(s.glyphs)
-		clear(s.places)
+		s.clearGlyphs()
 		clear(s.runs)
 	}
 }
@@ -689,8 +693,7 @@ func (s *System) forgetFonts(f fontForgetter) {
 	s.clearLayouts()
 	clear(s.marks)
 	clear(s.fonts)
-	clear(s.glyphs)
-	clear(s.places)
+	s.clearGlyphs()
 	clear(s.runs)
 	f.forgetFonts()
 }

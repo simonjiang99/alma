@@ -619,6 +619,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			sugs = herdr.ReplyChips(suggestion, ps.replies)
 		}
 		ghost := hdcGhost(d, sugs)
+		if ghost != "" {
+			sugs = sugs[1:] // the box shows it (X: @eiyuuzaki2333)
+		}
 		kept := hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD)
 		// The row takes and gives back its room smoothly, the gap under it
 		// included: the chat above stands on it.
@@ -877,8 +880,8 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 }
 
 // hdcGhost is the suggestion the empty box offers as its placeholder, Tab
-// putting it in: the first of the chips over it, as in Alma's own chats
-// (ux_sg_ghost.go, X: @eiyuuzaki2333).
+// putting it in, as in Alma's own chats (ux_sg_ghost.go, X: @eiyuuzaki2333):
+// the first, the others being the chips over the box.
 func hdcGhost(d *hdcDraft, sugs []string) string {
 	if len(sugs) == 0 || d.text != "" || d.edit != "" {
 		return ""

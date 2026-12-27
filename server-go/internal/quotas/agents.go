@@ -67,6 +67,7 @@ var codexProviderRe = lazyre.New(`"model_provider"\s*:\s*"([^"]*)"`)
 
 // codexRead is one login's numbers and when they were true.
 type codexRead struct {
+	place int // its home's among the homes
 	Account
 	at time.Time
 }
@@ -81,7 +82,7 @@ func Codex(homes func() []string, live func(ctx context.Context, home string) (*
 	answers := map[string]codexRead{}
 	return Source{Name: "codex", Every: codexEvery, Read: func(ctx context.Context, refresh bool) ([]Account, bool) {
 		var all []codexRead
-		for _, home := range homes() {
+		for i, home := range homes() {
 			now := time.Now()
 			r, ok := codexNoted(home)
 			used := r.at
@@ -95,7 +96,7 @@ func Codex(homes func() []string, live func(ctx context.Context, home string) (*
 				asked[home] = now
 				if l, err := live(ctx, home); err == nil {
 					if a, told := codexTold(l); told {
-						r, ok = codexRead{a, now}, true
+						r, ok = codexRead{Account: a, at: now}, true
 						answers[home] = r
 					}
 				}
@@ -106,18 +107,28 @@ func Codex(homes func() []string, live func(ctx context.Context, home string) (*
 			if !r.at.IsZero() && now.Sub(r.at) > codexFresh {
 				r.AsOf = r.at.UTC().Format(time.RFC3339)
 			}
+			r.place, r.dir = i, home
 			all = append(all, r)
 		}
-		// Two homes may hold one login: the newer numbers stand.
+		// Two homes may hold one login: the newer numbers stand, in the first
+		// home's place.
 		sort.SliceStable(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
-		var out []Account
+		var logins []codexRead
 	next:
 		for _, r := range all {
-			for _, o := range out {
-				if resetTogether(o, r.Account) {
+			for i := range logins {
+				if o := &logins[i]; resetTogether(o.Account, r.Account) && !otherCodexLogin(o.dir, r.dir) {
+					if r.place < o.place {
+						o.place, o.dir = r.place, r.dir
+					}
 					continue next
 				}
 			}
+			logins = append(logins, r)
+		}
+		sort.Slice(logins, func(i, j int) bool { return logins[i].place < logins[j].place })
+		var out []Account
+		for _, r := range logins {
 			out = append(out, r.Account)
 		}
 		return out, true
@@ -232,9 +243,30 @@ func codexLimits(f io.ReaderAt, size int64) (codexRead, bool) {
 			continue
 		}
 		at, _ := time.Parse(time.RFC3339Nano, text(obj(v), "timestamp"))
-		return codexRead{a, at}, true
+		return codexRead{Account: a, at: at}, true
 	}
 	return codexRead{}, false
+}
+
+// otherCodexLogin reports two homes known to be signed in to different
+// accounts. Two logins first used at the same time have windows that reset
+// together, too. A home that keeps its login in the system's keyring tells
+// nothing.
+func otherCodexLogin(a, b string) bool {
+	x, y := codexLogin(a), codexLogin(b)
+	return x != "" && y != "" && x != y
+}
+
+func codexLogin(home string) string {
+	data, err := os.ReadFile(filepath.Join(home, "auth.json"))
+	if err != nil {
+		return ""
+	}
+	v, _ := jsonx.Parse(data)
+	if o := obj(v); o != nil {
+		return text(obj(o.Val("tokens")), "account_id")
+	}
+	return ""
 }
 
 // codexTold is the login as Codex itself answers.
@@ -441,7 +473,7 @@ func readExtraClaude(dir string) (Account, bool) {
 		return Account{}, false
 	}
 	login := obj(conf.Val("oauthAccount"))
-	a := Account{Provider: "claude", Name: "Claude Code", own: true, Account: text(login, "emailAddress"), Windows: noted}
+	a := Account{Provider: "claude", Name: "Claude Code", own: true, dir: dir, Account: text(login, "emailAddress"), Windows: noted}
 	if !at.IsZero() && time.Since(at) >= claudeFresh {
 		a.AsOf = at.UTC().Format(time.RFC3339)
 	}

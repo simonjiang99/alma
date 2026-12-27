@@ -19,7 +19,7 @@ import (
 // accountsIn is a list in home, forgotten again for the tests after it.
 func accountsIn(t *testing.T, home string) *AgentAccounts {
 	t.Helper()
-	t.Cleanup(func() { herdrtranscript.SetAccountDirs(nil, nil) })
+	t.Cleanup(func() { herdrtranscript.SetAccountDirs(nil, nil); herdrtranscript.SetAccountNames(nil) })
 	return NewAgentAccounts(filepath.Join(home, "accounts.json"), home, nil)
 }
 
@@ -107,6 +107,9 @@ func TestAccountsStore(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	time.Sleep(20 * time.Millisecond)
+	if got := herdrtranscript.AccountName(work.Dir + "/"); got != "Work account" {
+		t.Errorf("the login's name by its folder: %q", got)
+	}
 	if _, err := a.Rename(work.ID, "Company"); err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +304,7 @@ func TestStartOnAnAccount(t *testing.T) {
 // TestAccountRoutes: the list as the settings page reads it, and a chat's
 // account on its pane.
 func TestAccountRoutes(t *testing.T) {
-	t.Cleanup(func() { herdrtranscript.SetAccountDirs(nil, nil) })
+	t.Cleanup(func() { herdrtranscript.SetAccountDirs(nil, nil); herdrtranscript.SetAccountNames(nil) })
 	dir, home := t.TempDir(), t.TempDir()
 	const mine = "22222222-2222-4222-8222-222222222222"
 	// A login the person set up by hand before.

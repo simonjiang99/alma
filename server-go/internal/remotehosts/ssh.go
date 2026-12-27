@@ -502,7 +502,19 @@ func lookupHost(db *sql.DB, id string) (*host, error) {
 			h.port = float64(p) // what was typed with the host wins over the port field
 		}
 	}
+	if isSSHFlag(h.target) {
+		return nil, errors.New(badSSHTarget)
+	}
 	return h, nil
+}
+
+const badSSHTarget = "sshTarget must be an ~/.ssh/config alias or user@host"
+
+// isSSHFlag reports a target ssh would read as one of its own options, not as
+// a computer: no host's name starts with "-".
+func isSSHFlag(target string) bool {
+	t, _ := splitSSHTarget(target)
+	return strings.HasPrefix(strings.TrimSpace(t), "-")
 }
 
 var sshTargetPort = lazyre.New(`^(.*?)(?:\[([^\]]+)\]|([^:\[\]]+)):(\d{1,5})$`)

@@ -20,7 +20,7 @@ final class DuoOpenTabsUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
     }
 
-    private func launch(wide: Bool) -> XCUIApplication {
+    private func launch(wide: Bool, more: [String: String] = [:]) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         var env = [
@@ -28,6 +28,7 @@ final class DuoOpenTabsUITests: XCTestCase {
             "ALMA_DEV_DUO": "1", "ALMA_DEV_NO_SAFE_MODE": "1",
         ]
         if wide { env["ALMA_DEV_DUO_WIDE"] = "1" }
+        env.merge(more) { $1 }
         app.launchEnvironment = env
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark"]
         app.launch()
@@ -163,6 +164,44 @@ final class DuoOpenTabsUITests: XCTestCase {
         let claude = app.buttons["Claude Code"].firstMatch
         XCTAssertTrue(claude.waitForExistence(timeout: 5) || app.buttons["Terminal"].firstMatch.exists, "New Tab's menu is empty")
         shot("duo-raised-herdr-no-list")
+    }
+
+    /// Without a bar the heading scrolled away with the rows, and with it
+    /// the way to another workspace (photo, 2026-12-26). It stays now.
+    func testOnItsSideHerdrsHeadingStaysAsTheListScrolls() throws {
+        let app = launch(wide: true, more: ["ALMA_DEV_HERDR_MANY": "1"])
+        XCTAssertTrue(app.sideTab("herdr").waitForExistence(timeout: 30), "no herdr tab on the rail")
+        sleep(2)
+        app.sideTab("herdr").tap()
+        let more = app.buttons["herdrMore"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "no More")
+        sleep(2)
+        shot("duo-raised-many")
+        func title(_ said: String) -> XCUIElement? {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", said)).allElementsBoundByIndex
+                .first { $0.isHittable && $0.frame.maxX < 320 && abs($0.frame.midY - more.frame.midY) < 12 }
+        }
+        let at = more.frame
+        XCTAssertNotNil(title("Agents"), "no heading beside More")
+
+        func up() {
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 150, dy: 800))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -500)))
+        }
+        up(); up()
+        sleep(1)
+        shot("duo-raised-many-scrolled")
+        XCTAssertEqual(more.frame, at, "the heading went away with the rows")
+        XCTAssertTrue(more.isHittable, "rows over More")
+        try XCTUnwrap(title("Agents"), "no heading once scrolled").tap()
+        sleep(1)
+        shot("duo-raised-many-menu")
+        let space = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'magpie'")).allElementsBoundByIndex.last { $0.isHittable }
+        try XCTUnwrap(space, "no workspaces in the heading's menu").tap()
+        sleep(2)
+        shot("duo-raised-many-space")
+        XCTAssertNotNil(title("magpie"), "the heading didn't follow to the workspace")
+        XCTAssertEqual(more.frame, at, "the heading moved with the workspace")
     }
 
     func testUprightNoTabsOverThePage() throws {

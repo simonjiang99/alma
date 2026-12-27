@@ -49,6 +49,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/chatpic"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
@@ -284,6 +285,10 @@ func (s *Service) image(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if err != nil || !st.Mode().IsRegular() {
 		return httpx.ErrDefer
 	}
+	const forGood = "private, max-age=31536000, immutable"
+	if chatpic.Serve(w, r, file, forGood) {
+		return nil
+	}
 	f, err := os.Open(file)
 	if err != nil {
 		return httpx.ErrDefer
@@ -292,7 +297,7 @@ func (s *Service) image(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if st, err = f.Stat(); err != nil || !st.Mode().IsRegular() {
 		return httpx.ErrDefer
 	}
-	serveStaticFile(w, r, f, st, imageTypes[filepath.Ext(name)], "private, max-age=31536000, immutable")
+	serveStaticFile(w, r, f, st, imageTypes[filepath.Ext(name)], forGood)
 	return nil
 }
 

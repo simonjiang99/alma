@@ -963,7 +963,15 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 		// The decorations move with the glyphs.
 		dy := p.textSnap(y + line.Baseline)
 		baseline := sys.Baseline((y + line.Baseline + dy) * s)
-		for _, g := range line.Glyphs {
+		// alma patch: the line's glyphs read at once, unless what each is
+		// for asks the system for more.
+		var reader text.GlyphReader
+		read := run == nil && !moves
+		if read {
+			reader = sys.ReadGlyphs(s, p.opaque)
+		}
+		for i := range line.Glyphs {
+			g := &line.Glyphs[i]
 			pen := (x + g.X) * s
 			if g.Object || clips && (pen > (p.clip.X+p.clip.W)*s || pen+(g.Advance+g.Size)*s < p.clip.X*s) {
 				continue
@@ -980,7 +988,12 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 					sameColor = false
 				}
 			}
-			gi := sys.Glyph(g.Font, g.ID, s, pen, glyphShade, p.opaque && !moves)
+			var gi text.GlyphImage
+			if read {
+				gi = reader.Glyph(g.Font, g.ID, pen, glyphShade)
+			} else {
+				gi = sys.Glyph(g.Font, g.ID, s, pen, glyphShade, p.opaque && !moves)
+			}
 			if !gi.OK {
 				continue
 			}
@@ -1012,13 +1025,16 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 				Color:     sc, Wide: wide, Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
 			}
 			if run != nil && shift == 0 {
-				run.add(p, g, gi, pen, sg, glyphShade, baseline)
+				run.add(p, *g, gi, pen, sg, glyphShade, baseline)
 				continue
 			}
 			if run != nil {
 				run.flush(p, baseline)
 			}
 			p.s.Glyphs = append(p.s.Glyphs, sg)
+		}
+		if read {
+			reader.Close()
 		}
 		if run != nil {
 			run.flush(p, baseline)

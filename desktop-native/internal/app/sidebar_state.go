@@ -71,6 +71,7 @@ type sbState struct {
 	projIdleShown bool             // the empty projects' fold is open (ux25_idleproj.go)
 	// revealID is a thread to show in the Projects tree on the next build (sb_reveal.go).
 	revealID     string
+	revealProj   string // the same for a project's header, by id
 	pinnedClosed bool
 	projKey      sbProjKey
 	projItems    []sbProjItem
@@ -503,7 +504,7 @@ func (a *App) sbFetchThreads() {
 	if c == nil {
 		return
 	}
-	ext := a.showExternal
+	ext, asked := a.showExternal, time.Now()
 	go func() {
 		ts, err := c.Threads(a.ctx, ext)
 		a.update(func() {
@@ -517,6 +518,7 @@ func (a *App) sbFetchThreads() {
 					live = append(live, t)
 				}
 			}
+			a.ux34Adopt(live, asked)
 			a.threads = live
 			a.threadsReady = true
 			a.ux25SettleLoaded() // ux25_autosettle.go
@@ -536,7 +538,10 @@ func sbWorkspaceEvent(t string) bool {
 	return false
 }
 
-func (a *App) sbFetchWorkspaces() {
+func (a *App) sbFetchWorkspaces() { a.sbFetchWorkspacesThen(nil) }
+
+// sbFetchWorkspacesThen runs then, when given, once the list has come.
+func (a *App) sbFetchWorkspacesThen(then func()) {
 	c := a.client
 	if c == nil {
 		return
@@ -559,6 +564,9 @@ func (a *App) sbFetchWorkspaces() {
 			a.openPath.wsAsking = false
 			a.openPath.mu.Unlock()
 			a.openPathFlush()
+			if then != nil {
+				then()
+			}
 		})
 	}()
 }

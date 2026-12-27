@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { databaseService } from '../database-sqlite';
 import type { RemoteHost } from '../database-schema';
-import { shq, remoteCdExpr, splitSshTarget } from './sshConfig';
+import { BAD_SSH_TARGET, isSshFlag, shq, remoteCdExpr, splitSshTarget } from './sshConfig';
 
 export type { RemoteHost };
 
@@ -162,6 +162,7 @@ export interface SshShare {
 }
 
 export function buildSshArgs(host: RemoteHost, opts?: { forTty?: boolean } & SshShare): string[] {
+    if (isSshFlag(host.sshTarget)) throw new Error(BAD_SSH_TARGET);
     const args: string[] = ['-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '-o', 'StrictHostKeyChecking=accept-new'];
     if (!opts?.forTty) {
         args.push('-o', 'BatchMode=yes');

@@ -456,6 +456,12 @@ final class ScreenLiveModel: Identifiable {
 
     func setShortcutPreset(_ preset: ScreenShortcutPreset) {
         guard shortcutPreset != preset else { return }
+        // A key held on the old bar may not be on the new one to let go.
+        if ScreenModifier.main(resolvedShortcutPlatform) != ScreenModifier.main(preset.resolve(
+            hostPlatform: hostPlatform, hostDesktop: hostDesktop, windowCloseKind: windowCloseKind,
+            hasWorkspaces: !workspaces.isEmpty, typeToUnlock: typeToUnlock)) {
+            modifiers.clear()
+        }
         shortcutPreset = preset
     }
 
