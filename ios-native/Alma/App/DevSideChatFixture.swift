@@ -16,6 +16,16 @@ final class FakeSideChatBackend: Backend, @unchecked Sendable {
     var displayName: String { behind?.displayName ?? "Mac mini" }
     var isEncrypted: Bool { true }
 
+    /// What it answers with; another computer's says which it is, so a shot
+    /// shows where the side chat ran, and links a file that is there.
+    var reply: String {
+        displayName == "Mac mini" ? Self.reply : "On \(displayName): " + Self.reply + "\n\nAll of it: [archive.md](/work/alma/archive.md)"
+    }
+
+    private func file(_ path: String) -> Data? {
+        path.contains("archive.md") ? Data("# The archive\n\nFrom the disk of \(displayName).\n".utf8) : nil
+    }
+
     static let reply = "Only the archive script: it writes to `build/` now, beside the script, "
         + "because the sandbox refuses `/tmp` on CI.\n\n- `scripts/archive.sh` has the new path\n- The workflow uploads from there"
 
@@ -36,6 +46,7 @@ final class FakeSideChatBackend: Backend, @unchecked Sendable {
     }
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+        if let file = file(path) { return HTTPResponse(status: 200, headers: ["content-type": "text/markdown"], body: file) }
         let said = body.flatMap { JSONValue.parse($0) }
         let plain = String(path.prefix { $0 != "?" })
         switch (method, plain) {
@@ -48,6 +59,10 @@ final class FakeSideChatBackend: Backend, @unchecked Sendable {
                 o["isGenerating"] = false
                 return .object(o)
             }))
+        case ("GET", "/api/models") where behind?.displayName != "Mac mini":
+            return Self.answer(["data": [["id": "sonnet", "providerId": "dev", "providerName": "Claude", "name": "Sonnet"]]])
+        case ("GET", "/api/settings") where behind?.displayName != "Mac mini":
+            return Self.answer(["chat": ["defaultModel": "dev:sonnet"]])
         case ("GET", "/api/herdr/chat/context"):
             return Self.answer(["session_id": "s-1", "text": "# The session so far", "items": 2])
         case ("POST", "/api/threads"):
@@ -110,13 +125,13 @@ final class FakeSideChatBackend: Backend, @unchecked Sendable {
             wire.say(["type": "thread_generating", "data": ["threadId": .string(id), "isGenerating": true]])
             wire.say(["type": "message_added", "data": row("u" + n, "user", words, ["optimisticId": mine])])
             try? await Task.sleep(for: .milliseconds(500))
-            let all = Self.reply.split(separator: " ", omittingEmptySubsequences: false)
+            let reply = self.reply, all = reply.split(separator: " ", omittingEmptySubsequences: false)
             wire.say(["type": "message_added", "data": row("a" + n, "assistant", String(all[0]), [:], "streaming")])
             for i in stride(from: 4, to: all.count, by: 4) {
                 try? await Task.sleep(for: .milliseconds(60))
                 wire.say(["type": "message_updated", "data": row("a" + n, "assistant", all[...i].joined(separator: " "), [:], "streaming")])
             }
-            wire.say(["type": "message_updated", "data": row("a" + n, "assistant", Self.reply, [:])])
+            wire.say(["type": "message_updated", "data": row("a" + n, "assistant", reply, [:])])
             wire.say(["type": "thread_generating", "data": ["threadId": .string(id), "isGenerating": false]])
         }
     }

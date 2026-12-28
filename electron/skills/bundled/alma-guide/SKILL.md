@@ -51,6 +51,8 @@ don't go on to read Alma's own program files or change other settings.
   It works beside a Herdr coding agent too (also `/side` in its composer, or
   select words and "Ask in side chat"): the agent is not asked and not
   interrupted, until **Bring back** quotes the side chat in its composer.
+  Beside an agent on another paired computer it runs in that computer's own
+  Alma, where the session and its files are.
 - **Composer** (bottom of the chat). Placeholder "Ask anything — @ for files,
   / for commands".
   - `@` mentions files, `/` lists commands, prompts and skills (prompts are

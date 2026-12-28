@@ -122,6 +122,11 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertTrue(backend.gets.last?.hasSuffix("&preview=780") == true, backend.gets.last ?? "")
         // A picture of the web, or one with no height: as before.
         XCTAssertFalse(AlmaAPI.hasSmallCopy("/api/assets/x.png"))
+        XCTAssertFalse(AlmaAPI.hasSmallCopy("/api/herdr/files/binary?path=x.png"))
+        // What an agent sent, and a picture its reply names, have one.
+        _ = try await api.chatImageData(url: HerdrSent.url(pane: "w1:p2", path: "/Users/me/out/shot.png"), tall: 780)
+        XCTAssertTrue(backend.gets.last?.hasSuffix("&preview=780") == true, backend.gets.last ?? "")
+        XCTAssertTrue(AlmaAPI.hasSmallCopy("/api/herdr/file?path=x.png"))
         _ = try await api.chatImageData(url: "/api/herdr/image/00000000000000000000000000000000.png", tall: 0)
         XCTAssertEqual(backend.gets.last, "/api/herdr/image/00000000000000000000000000000000.png")
     }

@@ -15,19 +15,26 @@ import (
 
 // handleEvent applies one /ws/threads frame. Runs on the UI thread.
 func (a *App) handleEvent(ev api.Event) {
+	if a.rc.dock && !a.ux34DockWants(ev) { // ux34_side_home.go
+		return
+	}
 	n4Ctx.main = true
 	defer func() { n4Ctx.main = false }()
 	defer a.ux28OnEvent(ev) // ux28_snooze.go: a snoozed thread that asks or fails wakes now
 	a.cvOnEvent(ev)
 	a.cvCrewOnEvent(ev)
 	a.pjOnEvent(ev)
-	a.qwNtOnEvent(ev) // desktop notifications (qw_nt_triggers.go)
+	if !a.rc.dock {
+		a.qwNtOnEvent(ev) // desktop notifications (qw_nt_triggers.go)
+	}
 	a.msgToolOnEvent(ev)
 	a.c2OnEvent(ev)   // c2_refs.go: date page live refresh
 	a.d6OnEvent(ev)   // d6_settings.go: personal_state_changed
 	a.botsOnEvent(ev) // bots_state.go: bot_state_changed, room_state_changed, thread_generating
 	a.w6OnEvent(ev)   // w6_imagegen.go: imageGeneratingThreadId
-	a.w4OnEvent(ev)   // w4_tts.go: auto-read replies, remote_host_status
+	if !a.rc.dock {
+		a.w4OnEvent(ev) // w4_tts.go: auto-read replies, remote_host_status
+	}
 	a.y2OnEvent(ev)   // y2_origin.go: generating_snapshot compacting, typing-indicator state
 	a.extOnEvent(ev)  // ext_live.go: a bot chat new to the list, with Show External Chats on
 	a.bdOnEvent(ev)   // bd_api.go: board_changed
@@ -113,7 +120,9 @@ func (a *App) handleEvent(ev api.Event) {
 			a.bumpThreadActivity(id, ev.Timestamp)
 			a.w8OnCompleted(ev) // w8_shell.go: UnreadThreadsContext
 			// gb1_analytics.go: the analytics event
-			a.gb1GenCompleted(ev)
+			if !a.rc.dock {
+				a.gb1GenCompleted(ev)
+			}
 		} else {
 			var d struct {
 				UnprocessedSteerCount int `json:"unprocessedSteerCount"`

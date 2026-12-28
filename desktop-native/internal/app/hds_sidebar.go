@@ -971,6 +971,9 @@ func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.Age
 			if groupCopy != nil && id != "" {
 				a.hdsSetPaneGroup(host, st, id, groupCopy)
 			}
+			if id != "" {
+				artHdDockDrop(host, id)
+			}
 			// Open it now, not once the snapshot lists it: herdr has the
 			// pane, and its screen reads by id.
 			if id != "" && st.State().Snapshot.FindPane(id) == nil {

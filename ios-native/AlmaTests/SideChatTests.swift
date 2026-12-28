@@ -159,6 +159,10 @@ final class SideChatTests: XCTestCase {
             case ("GET", "/api/side-chats") where knowsSideChats:
                 return Self.answer([["id": "side-0", "title": "Which folder is it?", "parent": "main", "base": 2, "run": false,
                                      "isGenerating": true, "updatedAt": "2026-12-27T00:00:00.000Z"], ["title": "no id", "parent": "main"]])
+            case ("GET", "/api/settings"):
+                return Self.answer(["chat": ["defaultModel": "p:there"]])
+            case ("GET", "/api/models"):
+                return Self.answer(["data": [["id": "there", "providerId": "p", "providerName": "P", "name": "There"]]])
             case ("POST", "/api/refs/snippets"):
                 return Self.answer(["id": "s1", "uri": "alma://snippet/s1"], 201)
             case ("GET", "/api/herdr/chat/context"):
@@ -183,7 +187,9 @@ final class SideChatTests: XCTestCase {
         func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
             throw RelayError.notConnected
         }
+        var sockets: [String] = []
         func socket(path: String) async throws -> any BackendSocket {
+            await MainActor.run { sockets.append(path) }
             guard path.hasPrefix("/ws/threads") else { throw RelayError.notConnected }
             return Wire(self)
         }
@@ -211,9 +217,12 @@ final class SideChatTests: XCTestCase {
     }
 
     private var apps: [AppModel] = []
+    private var peers: [AgentsModel] = []
 
     override func tearDown() async throws {
         for a in apps { a.agents?.stop() }
+        for a in peers { a.stop() }
+        peers = []
         apps = []
     }
 
@@ -272,7 +281,7 @@ final class SideChatTests: XCTestCase {
         let app = try await app(on: c)
         let main = try await chat(app)
         let ask = SideChatAsk(app, beside: main)
-        let side = ask.first
+        let side = try XCTUnwrap(ask.first?.model)
         XCTAssertTrue(side.isSideDraft)
         XCTAssertTrue(c.made.isEmpty, "nothing is made until something is asked")
 
@@ -302,14 +311,15 @@ final class SideChatTests: XCTestCase {
 
         // The last one looked at opens again.
         app.lastSideChats["main"] = ("side-1", try XCTUnwrap(side.side))
-        XCTAssertTrue(SideChatAsk(app, beside: main).first === side)
-        XCTAssertFalse(SideChatAsk(app, beside: main, question: "And?").first === side, "a question asked at once starts its own")
+        XCTAssertTrue(SideChatAsk(app, beside: main).first?.model === side)
+        XCTAssertFalse(SideChatAsk(app, beside: main, question: "And?").first?.model === side, "a question asked at once starts its own")
     }
 
     func testASwitchThatIsNotKeptGoesBack() async throws {
         let c = Computer()
         let app = try await app(on: c)
-        let side = SideChatAsk(app, beside: try await chat(app)).first
+        let main = try await chat(app)
+        let side = try XCTUnwrap(SideChatAsk(app, beside: main).first?.model)
         await side.send(text: "Why?", files: [])
         try await until("the question went out") { !c.turns.isEmpty }
         c.refusesChanges = true
@@ -318,25 +328,45 @@ final class SideChatTests: XCTestCase {
         XCTAssertEqual(side.lastError, "The database is locked")
     }
 
-    private func pane(_ app: AppModel, _ c: Computer) throws -> SideAgent {
-        let agents = AgentsModel(backend: c)
-        app.devUseAgents(agents, snapshot: [
+    private static func snapshot(machine: String? = nil) -> JSONValue {
+        var space: [String: JSONValue] = ["workspace_id": "w1", "label": "alma", "tab_count": 1]
+        if let machine { space["machine"] = .string(machine) }
+        return [
             "version": "0.9.0",
-            "workspaces": [["workspace_id": "w1", "label": "alma", "tab_count": 1]],
+            "workspaces": [.object(space)],
             "tabs": [["tab_id": "t3", "workspace_id": "w1", "number": 1, "label": "Archive", "agent_status": "done"]],
             "panes": [["pane_id": "p3", "tab_id": "t3", "workspace_id": "w1", "agent": "claude", "agent_status": "done", "cwd": "/work/alma",
                        "turn_title": "Fix the archive", "agent_session": ["agent": "claude", "kind": "id", "value": "s-p3"]]],
-        ])
-        return try XCTUnwrap(app.sideAgent(try XCTUnwrap(agents.snapshot.panes.first), on: nil, title: "Fix the archive"))
+        ]
+    }
+
+    private func pane(_ app: AppModel, _ c: Computer) throws -> HerdrPane {
+        let agents = AgentsModel(backend: c)
+        app.devUseAgents(agents, snapshot: Self.snapshot())
+        return try XCTUnwrap(agents.snapshot.panes.first)
+    }
+
+    private func ask(_ app: AppModel, _ pane: HerdrPane, on computer: String? = nil, question: String? = nil) throws -> SideChatAsk {
+        try XCTUnwrap(app.sideAsk(pane, on: computer, title: "Fix the archive", question: question) { _, _ in })
+    }
+
+    /// `c` as a paired computer beside the one on screen, with that agent.
+    private func peer(_ app: AppModel, _ c: Computer, machine: String? = nil) throws -> HerdrPane {
+        let link = PairingLink(target: try XCTUnwrap(URL(string: "https://peer.local")), e2e: false, code: "")
+        let agents = AgentsModel(backend: c)
+        app.devUsePeer(Pairing(id: "mac2", link: link, pairedAt: .now, name: "Studio"), agents, snapshot: Self.snapshot(machine: machine))
+        peers.append(agents)
+        return try XCTUnwrap(agents.snapshot.panes.first)
     }
 
     func testAboutAnAgent() async throws {
         let c = Computer()
         let app = try await app(on: c)
-        let about = try pane(app, c)
+        let ask = try ask(app, try pane(app, c), question: "What did it change?")
+        let first = try XCTUnwrap(ask.first)
+        let about = try XCTUnwrap(first.home.agent)
         XCTAssertEqual(about.parent, "agent:local:s-p3")
-        let ask = SideChatAsk(app, about: about, question: "What did it change?") { _, _ in }
-        ask.begin(in: ask.first)
+        ask.begin(in: first)
         try await until("the question went out") { !c.turns.isEmpty }
         let made = try XCTUnwrap(c.asked("POST", "/api/threads").first ?? nil)
         XCTAssertEqual(SideAgent(made["sideChat"]), about)
@@ -345,7 +375,7 @@ final class SideChatTests: XCTestCase {
         XCTAssertEqual(c.turns[0]["readOnly"], true)
         XCTAssertTrue(c.asked.contains { $0.path == "/api/herdr/chat/context?pane=p3&files=1" })
         XCTAssertFalse(c.asked.contains { $0.path.hasPrefix("/api/herdr/rpc") }, "the agent is not told")
-        ask.begin(in: ask.first)
+        ask.begin(in: first)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(c.turns.count, 1, "asked once, however often the page appears")
     }
@@ -356,10 +386,111 @@ final class SideChatTests: XCTestCase {
         let c = Computer()
         c.knowsSideChats = false
         let app = try await app(on: c)
-        let side = SideChatAsk(app, about: try pane(app, c)) { _, _ in }.first
+        let side = try XCTUnwrap(try ask(app, try pane(app, c)).first?.model)
         await side.send(text: "What did it change?", files: [])
         XCTAssertEqual(c.asked("DELETE", "/api/threads/side-2").count, 1)
         XCTAssertEqual(side.lastError, String(localized: "Update Alma on your computer to use side chats here."))
         XCTAssertTrue(c.turns.isEmpty)
+    }
+
+    // MARK: an agent on another computer
+
+    /// Its session and folder are there, so the side chat is too: made,
+    /// asked and answered by that computer's Alma, as its own desktop does.
+    func testAboutAnAgentOnAnotherComputer() async throws {
+        let here = Computer(), there = Computer()
+        let app = try await app(on: here)
+        let ask = try ask(app, try peer(app, there), on: "mac2", question: "What did it change?")
+        XCTAssertNil(ask.first, "not known yet where it runs")
+        let settled = await ask.settle()
+        let shown = try XCTUnwrap(settled)
+        XCTAssertTrue(shown.home.app !== app)
+        XCTAssertTrue(shown.home.app.root === app)
+        XCTAssertEqual(ask.homes.map(\.parent), ["agent:local:s-p3", "agent:mac2:s-p3"], "those from before are still listed")
+        XCTAssertTrue(ask.homes[1].app === app)
+        ask.begin(in: shown)
+        try await until("the question went out") { !there.turns.isEmpty }
+
+        let made = try XCTUnwrap(there.asked("POST", "/api/threads").first ?? nil)
+        let about = try XCTUnwrap(SideAgent(made["sideChat"]))
+        XCTAssertEqual(about.host, "local")
+        XCTAssertFalse(about.away)
+        XCTAssertEqual(there.turns[0]["readOnly"], true, "it reads that computer's files")
+        XCTAssertEqual(there.turns[0]["tools"], ["Read", "Grep", "Glob"])
+        XCTAssertEqual(there.turns[0]["ephemeralContext"], "# The session so far")
+        XCTAssertEqual(shown.home.app.selectedModel, "p:there")
+        XCTAssertTrue(there.asked.contains { $0.path == "/api/herdr/chat/context?pane=p3&files=1" })
+        XCTAssertTrue(here.made.isEmpty)
+        XCTAssertTrue(here.turns.isEmpty)
+        XCTAssertFalse(here.asked.contains { $0.path.hasPrefix("/api/herdr/chat/context") })
+
+        // The computer on screen is as it was.
+        XCTAssertNil(app.selectedModel)
+        XCTAssertNil(app.openThreadModel("side-2"))
+        XCTAssertTrue(app.threads.isEmpty)
+
+        // It opens again at once, and it is the same one.
+        ask.remember(shown)
+        let again = try self.ask(app, try XCTUnwrap(app.agents(on: "mac2")?.snapshot.panes.first), on: "mac2")
+        XCTAssertTrue(again.first?.model === shown.model)
+    }
+
+    /// Its Alma is older than side chats: as it was, from the computer on
+    /// screen, with the session's words and no tools.
+    func testThatComputersAlmaIsTooOld() async throws {
+        let here = Computer(), there = Computer()
+        there.knowsSideChats = false
+        let app = try await app(on: here)
+        let ask = try ask(app, try peer(app, there), on: "mac2", question: "What did it change?")
+        let settled = await ask.settle()
+        let shown = try XCTUnwrap(settled)
+        XCTAssertTrue(shown.home.app === app)
+        XCTAssertEqual(ask.homes.map(\.parent), ["agent:mac2:s-p3"])
+        ask.begin(in: shown)
+        try await until("the question went out") { !here.turns.isEmpty }
+        XCTAssertEqual(here.turns[0]["noTools"], true)
+        XCTAssertEqual(here.turns[0]["ephemeralContext"], "# The session so far")
+        XCTAssertTrue(there.made.isEmpty)
+        XCTAssertTrue(there.turns.isEmpty)
+    }
+
+    /// A machine that Herdr alone is connected to has no Alma: as it was,
+    /// and nothing is asked first.
+    func testAMachineWithoutAlma() async throws {
+        let here = Computer(), there = Computer()
+        let app = try await app(on: here)
+        let pane = try peer(app, there, machine: "build-box")
+        let first = try XCTUnwrap(try ask(app, pane, on: "mac2").first)
+        XCTAssertTrue(first.home.app === app)
+        XCTAssertEqual(first.home.agent?.away, true)
+        XCTAssertFalse(there.asked.contains { $0.path.hasPrefix("/api/side-chats") })
+    }
+
+    /// Commands there are asked about there, and only then does the phone
+    /// say it can answer; closed, it stops listening until the next one.
+    func testItListensOnlyWhileOneIsOpen() async throws {
+        let here = Computer(), there = Computer()
+        let app = try await app(on: here)
+        let ask = try ask(app, try peer(app, there), on: "mac2")
+        let settled = await ask.settle()
+        let shown = try XCTUnwrap(settled)
+        let far = shown.home.app
+        far.holdThreadModel(shown.model)
+        try await until("it listens") { there.sockets.contains("/ws/threads") }
+        XCTAssertFalse(there.sockets.contains { !$0.hasPrefix("/ws/threads") }, "\(there.sockets)")
+        await shown.model.send(text: "What did it change?", files: [])
+        try await until("the question went out") { !there.turns.isEmpty }
+        await shown.model.allowCommands(true)
+        try await until("it answers for commands") { there.sockets.contains { $0.contains("approval") } }
+        XCTAssertFalse(here.sockets.contains { $0.contains("approval") })
+
+        AppModel.asideRests = .milliseconds(50)
+        defer { AppModel.asideRests = .seconds(30) }
+        XCTAssertNotNil(far.socket)
+        try answered(shown.model, "a1", "The build folder.", to: "What did it change?")
+        far.dropThreadModel(shown.model)
+        try await until("it stopped") { far.socket == nil }
+        XCTAssertTrue(app.aside(on: "mac2") === far)
+        XCTAssertNotNil(far.socket)
     }
 }

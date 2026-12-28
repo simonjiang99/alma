@@ -6,16 +6,36 @@
 import GameController
 import SwiftUI
 
+/// Where side chats beside something are kept: the app they run in, and what
+/// they are about as its computer knows it.
+@MainActor
+struct SideChatHome {
+    let app: AppModel
+    /// The thread's id, or the agent session's key (SideAgent.parent).
+    let parent: String
+    var agent: SideAgent?
+}
+
+/// A side chat on its page.
+@MainActor
+struct SideChatShown {
+    let home: SideChatHome
+    let model: ThreadModel
+}
+
 /// A side chat asked for: beside what, and what it opens with.
 @MainActor
 final class SideChatAsk: Identifiable {
-    /// The thread's id, or the agent session's key (SideAgent.parent).
-    let parent: String
-    let agent: SideAgent?
+    /// New ones are made in the first. One about an agent on another
+    /// computer runs in that computer's Alma; those from before it could
+    /// stay on the computer on screen, the second.
+    private(set) var homes: [SideChatHome]
     /// The chat it is beside; nil for an agent's.
     let beside: ThreadModel?
-    /// The one that opens: the last one open here, or a blank one.
-    let first: ThreadModel
+    /// The one that opens: the last one open here, or a blank one. Nil until
+    /// the agent's computer has said whether it runs side chats.
+    private(set) var first: SideChatShown?
+    private var find: (() async -> [SideChatHome])?
     /// Puts what was said where it goes: its words, and the last message's id.
     let bring: (_ text: String, _ lastId: String?) -> Void
     /// Asked as the page opens, once.
@@ -23,35 +43,75 @@ final class SideChatAsk: Identifiable {
     private var quote: ReplyTo?
 
     init(_ app: AppModel, beside: ThreadModel, quote: ReplyTo? = nil, question: String? = nil) {
-        parent = beside.threadId
-        agent = nil
+        homes = [SideChatHome(app: app, parent: beside.threadId)]
         self.beside = beside
-        let words = question.flatMap { $0.isEmpty ? nil : $0 }
-        self.question = words
+        self.question = question.flatMap { $0.isEmpty ? nil : $0 }
         self.quote = quote
-        first = app.sideChat(of: parent, agent: nil, beside: beside, blank: words != nil, asks: words != nil)
         bring = { _, _ in }
+        first = opening()
     }
 
-    init(_ app: AppModel, about agent: SideAgent, quote: ReplyTo? = nil, question: String? = nil, bring: @escaping (String, String?) -> Void) {
-        parent = agent.parent
-        self.agent = agent
+    /// About an agent's session. `find`: where its side chats are, when that
+    /// is still to be asked.
+    init(homes: [SideChatHome], find: (() async -> [SideChatHome])? = nil, quote: ReplyTo? = nil, question: String? = nil,
+         bring: @escaping (String, String?) -> Void) {
+        self.homes = homes
+        self.find = find
         beside = nil
-        let words = question.flatMap { $0.isEmpty ? nil : $0 }
-        self.question = words
+        self.question = question.flatMap { $0.isEmpty ? nil : $0 }
         self.quote = quote
-        first = app.sideChat(of: parent, agent: agent, beside: nil, blank: words != nil, asks: words != nil)
         self.bring = bring
+        if find == nil { first = opening() }
+    }
+
+    /// The one that opens, once it is known where.
+    func settle() async -> SideChatShown? {
+        if let find {
+            let found = await find()
+            if self.find != nil {
+                self.find = nil
+                if !found.isEmpty { homes = found }
+                first = opening()
+            }
+        }
+        return first
+    }
+
+    private func opening() -> SideChatShown? {
+        let asks = question != nil
+        guard let home = (asks ? nil : homes.first { $0.app.lastSideChats[$0.parent] != nil }) ?? homes.first else { return nil }
+        return SideChatShown(home: home, model: home.app.sideChat(of: home.parent, agent: home.agent, beside: beside, blank: asks, asks: asks))
+    }
+
+    /// A blank one, where new ones go.
+    func blank() -> SideChatShown {
+        let home = homes[0]
+        return SideChatShown(home: home, model: home.app.sideChat(of: home.parent, agent: home.agent, beside: beside, blank: true))
+    }
+
+    /// The one to open here next time.
+    func remember(_ shown: SideChatShown) {
+        guard let side = shown.model.side else { return }
+        forget()
+        shown.home.app.lastSideChats[shown.home.parent] = (shown.model.threadId, side)
+    }
+
+    func forget() {
+        for home in homes { home.app.lastSideChats[home.parent] = nil }
     }
 
     /// What it opens with goes in once, however often the page appears.
-    func begin(in model: ThreadModel) {
-        guard model === first else { return }
+    func begin(in shown: SideChatShown) {
+        let model = shown.model
+        guard model === first?.model else { return }
         let reply = quote
         quote = nil
         if let words = question {
             question = nil
-            Task { await model.send(text: words, files: [], replyTo: reply) }
+            Task {
+                await shown.home.app.asideReady()
+                await model.send(text: words, files: [], replyTo: reply)
+            }
         } else if let reply {
             model.beginQuote(from: reply)
         }
@@ -178,6 +238,31 @@ extension AppModel {
         return SideAgent(host: computer ?? SideAgent.localHost, pane: pane.id, session: session, agent: pane.agentName, cwd: cwd, title: title,
                          away: computer != nil || !machine.isEmpty)
     }
+
+    /// A side chat about that session, wherever they are kept; nil when it
+    /// has none to read. An agent on another paired computer has them in
+    /// that computer's Alma. One whose Alma is older has them here, and so
+    /// has a machine Herdr alone is connected to, which has no Alma.
+    func sideAsk(_ pane: HerdrPane, on computer: String?, title: String, quote: ReplyTo? = nil, question: String? = nil,
+                 bring: @escaping (String, String?) -> Void) -> SideChatAsk? {
+        guard let agent = sideAgent(pane, on: computer, title: title) else { return nil }
+        let here = SideChatHome(app: self, parent: agent.parent, agent: agent)
+        guard let computer, agents(on: computer)?.snapshot.workspace(pane.workspaceID)?.machine?.isEmpty ?? true else {
+            return SideChatAsk(homes: [here], quote: quote, question: question, bring: bring)
+        }
+        let homes: @MainActor () -> [SideChatHome] = { [self] in
+            guard runsSideChats(computer) == true, let there = aside(on: computer),
+                  let own = there.sideAgent(pane, on: nil, title: title) else { return [here] }
+            return [SideChatHome(app: there, parent: own.parent, agent: own), here]
+        }
+        guard runsSideChats(computer) == nil else {
+            return SideChatAsk(homes: homes(), quote: quote, question: question, bring: bring)
+        }
+        return SideChatAsk(homes: [here], find: { [self] in
+            await settleRunsSideChats(computer)
+            return homes()
+        }, quote: quote, question: question, bring: bring)
+    }
 }
 
 extension HerdrPane {
@@ -185,14 +270,24 @@ extension HerdrPane {
     var takesSideChat: Bool { hasChat && sessionID?.isEmpty == false && cwd?.isEmpty == false }
 }
 
+/// One of the side chats there are, and where it is.
+struct SideChatListed: Identifiable {
+    let home: SideChatHome
+    let row: SideChatRow
+    var id: String { row.id }
+    var title: String { row.title.isEmpty ? String(localized: "Side Chat") : row.title }
+}
+
 /// The sheet: one side chat at a time, the others in its menu.
 struct SideChatSheet: View {
     let ask: SideChatAsk
-    @AppEnvironment private var app
-    @State private var model: ThreadModel
+    @State private var shown: SideChatShown?
     /// The side chats there are beside this, the latest first.
-    @State private var others: [SideChatRow] = []
+    @State private var others: [SideChatListed] = []
     @State private var behind = PageBehind()
+    @Environment(\.herdrComputer) private var herdrComputer
+    @Environment(\.openOnComputer) private var openOnComputer
+    @Environment(\.dismiss) private var dismiss
 
     /// The chat under the sheet, on screen again once it closes.
     @MainActor final class PageBehind {
@@ -202,43 +297,68 @@ struct SideChatSheet: View {
 
     init(ask: SideChatAsk) {
         self.ask = ask
-        _model = State(initialValue: ask.first)
+        _shown = State(initialValue: ask.first)
     }
 
     var body: some View {
         NavigationStack {
-            SideChatPage(ask: ask, model: model, others: others.filter { $0.id != model.threadId }, behind: behind, turn: turn, deleted: deleted)
-                .id(ObjectIdentifier(model))
+            if let shown {
+                SideChatPage(ask: ask, shown: shown, others: others.filter { $0.id != shown.model.threadId }, behind: behind, turn: turn, deleted: deleted)
+                    .id(ObjectIdentifier(shown.model))
+                    .environment(shown.home.app)
+                    .environment(\.openURL, OpenURLAction { [weak app = shown.home.app] in ThreadLink.open($0, in: app) })
+            } else {
+                asking
+            }
         }
         .presentationDetents([.large])
-        // Its thread is on the computer in use, whichever one the agent is on.
-        .environment(\.herdrComputer, ask.agent == nil ? herdrComputer : nil)
-        .environment(\.openOnComputer, ask.agent?.away == true ? nil : openOnComputer)
+        // An agent's side chat is on the computer its app is of, whichever
+        // one the agent is on.
+        .environment(\.herdrComputer, ask.beside == nil ? nil : herdrComputer)
+        .environment(\.openOnComputer, shown?.home.agent?.away == true ? nil : openOnComputer)
         .environment(\.personalChat, false)
         .environment(\.sideChatDoor, nil)
-        .task(id: "\(model.threadId)|\(app.connectionGeneration)") { await list() }
+        .task { if shown == nil { shown = await ask.settle() } }
+        .task(id: "\(shown?.model.threadId ?? "")|\(ask.homes.map { $0.app.connectionGeneration })") { await list() }
     }
 
-    @Environment(\.herdrComputer) private var herdrComputer
-    @Environment(\.openOnComputer) private var openOnComputer
+    /// The agent's computer has not said yet whether it runs side chats.
+    private var asking: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Personal.page.ignoresSafeArea())
+            .navigationTitle("Side Chat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    }
 
     private func list() async {
-        guard let api = app.api, let rows = try? await api.sideChats(of: ask.parent) else { return }
-        others = rows
+        guard shown != nil else { return }
+        var found: [SideChatListed] = []
+        for home in ask.homes {
+            // One that can't say keeps what it said.
+            if let api = home.app.api, let rows = try? await api.sideChats(of: home.parent) {
+                found += rows.map { SideChatListed(home: home, row: $0) }
+            } else {
+                found += others.filter { $0.home.app === home.app }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        others = found.sorted { $0.row.updatedAt > $1.row.updatedAt }
     }
 
-    private func turn(to row: SideChatRow?) {
+    private func turn(to other: SideChatListed?) {
         Haptics.selection()
-        model = if let row {
-            app.sideChat(row.id, row.side)
+        shown = if let other {
+            SideChatShown(home: other.home, model: other.home.app.sideChat(other.id, other.row.side))
         } else {
-            app.sideChat(of: ask.parent, agent: ask.agent, beside: ask.beside, blank: true)
+            ask.blank()
         }
     }
 
     private func deleted(_ id: String) {
         others.removeAll { $0.id == id }
-        app.lastSideChats[ask.parent] = nil
+        ask.forget()
         turn(to: nil)
     }
 }
@@ -246,13 +366,16 @@ struct SideChatSheet: View {
 /// One side chat: what was said in it, and the composer.
 private struct SideChatPage: View {
     let ask: SideChatAsk
-    let model: ThreadModel
-    let others: [SideChatRow]
+    let shown: SideChatShown
+    let others: [SideChatListed]
     let behind: SideChatSheet.PageBehind
-    let turn: (SideChatRow?) -> Void
+    let turn: (SideChatListed?) -> Void
     let deleted: (String) -> Void
 
-    @AppEnvironment private var app
+    private var model: ThreadModel { shown.model }
+    private var app: AppModel { shown.home.app }
+    /// The app on screen, which knows what is in front.
+    private var front: AppModel { app.root ?? app }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openOnComputer) private var openOnComputer
@@ -330,7 +453,7 @@ private struct SideChatPage: View {
 
     private var page: some View {
         reading.cut()
-            .overlay { SideChatHint(model: model, agent: ask.agent, others: others, open: { turn($0) }) }
+            .overlay { SideChatHint(model: model, agent: shown.home.agent, others: others, open: { turn($0) }) }
             .overlay(alignment: .bottom) {
                 ZStack(alignment: .bottom) {
                     status(inBand: false).frame(maxWidth: .infinity, alignment: .leading)
@@ -510,7 +633,7 @@ private struct SideChatPage: View {
                     if !others.isEmpty {
                         Section("Earlier Side Chats") {
                             ForEach(others.prefix(12)) { row in
-                                Button(row.title.isEmpty ? String(localized: "Side Chat") : row.title) { turn(row) }
+                                Button(row.title) { turn(row) }
                             }
                         }
                     }
@@ -544,9 +667,9 @@ private struct SideChatPage: View {
         app.attach(model)
         if !behind.known {
             behind.known = true
-            behind.model = app.visibleThread
+            behind.model = front.visibleThread
         }
-        app.visibleThread = model
+        front.visibleThread = model
         remember()
         lightbox.gallery = { [model] in
             model.sideMessages
@@ -555,14 +678,14 @@ private struct SideChatPage: View {
                 .filter { !$0.isEmpty }
         }
         if model.needsLoad { model.load() }
-        ask.begin(in: model)
+        ask.begin(in: shown)
     }
 
     private func leave() {
         VoiceOut.shared.leave(thread: model.threadId)
         ReadMarks.markSeen(model)
         // Another side chat of this sheet may have taken its place already.
-        if app.visibleThread === model { app.visibleThread = behind.model }
+        if front.visibleThread === model { front.visibleThread = behind.model }
     }
 
     /// A question spoken here has its answer read out, once the last words
@@ -577,10 +700,7 @@ private struct SideChatPage: View {
         }
     }
 
-    private func remember() {
-        guard let side = model.side else { return }
-        app.lastSideChats[ask.parent] = (model.threadId, side)
-    }
+    private func remember() { ask.remember(shown) }
 
     // MARK: Bring back
 
@@ -658,8 +778,8 @@ private struct SideChatFeed<Content: View>: View {
 private struct SideChatHint: View {
     let model: ThreadModel
     let agent: SideAgent?
-    let others: [SideChatRow]
-    let open: (SideChatRow) -> Void
+    let others: [SideChatListed]
+    let open: (SideChatListed) -> Void
     @AppEnvironment private var app
 
     private var subtitle: String {
@@ -692,7 +812,7 @@ private struct SideChatHint: View {
                     VStack(spacing: 0) {
                         ForEach(others.prefix(4)) { row in
                             Button { open(row) } label: {
-                                Text(row.title.isEmpty ? String(localized: "Side Chat") : row.title)
+                                Text(row.title)
                                     .font(.subheadline)
                                     .foregroundStyle(Theme.Text.primary)
                                     .lineLimit(1)

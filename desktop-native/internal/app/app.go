@@ -348,6 +348,9 @@ func (a *App) Close() {
 	for id := range a.rc.kids {
 		a.rc.kids[id].Close()
 	}
+	for id := range a.rc.docks {
+		a.rc.docks[id].Close()
+	}
 	a.nwCloseKids() // nw_window.go
 	if a.rc.parent != nil || a.nwExtra() {
 		if a.socket != nil {
@@ -530,7 +533,7 @@ func (a *App) refetchLive(id string) {
 
 func (a *App) fetchThreads() {
 	c := a.client
-	if c == nil {
+	if c == nil || a.rc.dock { // a dock App lists none (ux34_side_home.go)
 		return
 	}
 	seq, asked := a.threadsFetchSeq.Add(1), time.Now()

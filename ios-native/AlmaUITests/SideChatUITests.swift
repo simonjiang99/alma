@@ -91,6 +91,26 @@ final class SideChatUITests: XCTestCase {
         shot("agent-3-back")
     }
 
+    /// An agent on the other paired computer: that computer's Alma answers.
+    func testBesideAnAgentOnAnotherComputer() {
+        let app = open(["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_PEERS": "Studio", "ALMA_DEV_HERDR_OPEN": "@dev-peer-0/p3"])
+        ask(app, "What did it change?", "far")
+        XCTAssertTrue(text(app, "On Studio: Only the archive script").exists, "Studio's own Alma answered")
+        let link = app.links["archive.md"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "the file it names is a link")
+        link.tap()
+        XCTAssertTrue(text(app, "From the disk of Studio").waitForExistence(timeout: 10), "opened from Studio, where it is")
+        sleep(1)
+        shot("far-file")
+        app.buttons.matching(NSPredicate(format: "label IN {'Done', '完成'}")).allElementsBoundByIndex.last?.tap()
+        XCTAssertTrue(text(app, "From the disk of Studio").waitForNonExistence(timeout: 5))
+        app.buttons["sideChatBringBack"].tap()
+        XCTAssertTrue(app.buttons["sideChatBringBack"].waitForNonExistence(timeout: 10), "back in the session")
+        XCTAssertTrue(app.buttons["cancelReply"].waitForExistence(timeout: 5), "it waits as a quote over the composer")
+        sleep(1)
+        shot("far-3-back")
+    }
+
     func testFromAPassage() {
         let app = open(["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_THREADS_OPEN": "c2"])
         let reply = text(app, "Rebuild it for both slices")

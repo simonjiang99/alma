@@ -753,7 +753,8 @@ final class AlmaAPI: Sendable {
 
     /// Whether the computer makes a small copy of the picture at `path`.
     static func hasSmallCopy(_ path: String) -> Bool {
-        path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/herdr/image/") || path.hasPrefix("/api/files-abs-binary?")
+        path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/files-abs-binary?")
+            || path.hasPrefix("/api/herdr/image/") || path.hasPrefix("/api/herdr/sent?") || path.hasPrefix("/api/herdr/file?")
     }
 
     /// The picture as a chat needs it to draw it `tall` pixels high. A

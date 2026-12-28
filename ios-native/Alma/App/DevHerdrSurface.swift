@@ -129,7 +129,8 @@ struct DevHerdrSurface: View {
                 let snapshot = DevHerdrFixture.peer(i)
                 let peer = FakeHerdrBackend(reachable: !offline, snapshot: snapshot, name: name)
                 let link = PairingLink(target: URL(string: "https://peer\(i).local")!, e2e: false, code: "")
-                app.devUsePeer(Pairing(id: "dev-peer-\(i)", link: link, pairedAt: .now, name: name), AgentsModel(backend: peer), snapshot: offline ? snapshot : nil)
+                app.devUsePeer(Pairing(id: "dev-peer-\(i)", link: link, pairedAt: .now, name: name), AgentsModel(backend: FakeSideChatBackend.enabled ? FakeSideChatBackend(behind: peer) : peer),
+                               snapshot: offline ? snapshot : nil)
                 app.devSetPresence("dev-peer-\(i)", offline ? .offline : .online)
             }
             // ALMA_DEV_HERDR_PAIRED=1: the stand-in Mac ("Mac mini") and the

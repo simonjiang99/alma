@@ -224,6 +224,9 @@ extension AlmaAPI {
         return try check(r).json?.array?.compactMap(SideChatRow.init) ?? []
     }
 
+    /// Whether this Alma keeps side chats at all.
+    func keepsSideChats() async throws -> Bool { try await sideChats(of: SideAgent.prefix + SideAgent.localHost + ":") != nil }
+
     /// A side chat beside thread `id`: a branch of it up to `messageId`.
     func branchSideChat(_ id: String, at messageId: String, title: String, run: Bool) async throws -> ChatThread {
         let r = try check(await backend.post("/api/threads/\(id)/branch", json: [

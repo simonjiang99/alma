@@ -27,6 +27,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -108,6 +109,15 @@ type ux34DockState struct {
 	openingAt time.Time
 
 	sync ux34Sync // ux34_side_sync.go
+
+	// ux34_side_home.go: what is known of the other computers' own side
+	// chats, and the parents whose side chat here was on screen; in a dock
+	// App, the parents whose typed questions were taken over, and those
+	// showing a side chat from before.
+	homes   map[string]*ux34Home
+	shown   map[string]bool
+	settled map[string]bool
+	old     map[string]bool
 }
 
 const ux34Key = "alma:side-chats"
@@ -130,6 +140,7 @@ var ux34NavHook func(*App, string) bool
 
 func init() {
 	ux34NavHook = (*App).ux34OpenSide
+	ux34DockNavHook = (*App).ux34DockNavigate
 	palHooks["action:side-chat"] = func(a *App) { a.ux34Open(a.ux34Parent(), "") }
 	paletteActions = append(paletteActions,
 		paletteActionItem{id: "action:side-chat", labelKey: "settings.keybindings.sideChat.label", label: "Side Chat",
@@ -196,6 +207,9 @@ func (a *App) ux34DockFrame() {
 	parent := a.ux34Parent()
 	hidden := a.qwQuickChat() || ux34Of(parent) != nil || s.hd && parent == ""
 	s.sideChatHidden = hidden
+	if ref := a.ux34Ref(parent); a.ux34Remote(ref) && a.featOn(featSideChat) {
+		a.ux34AskHome(ref) // known by the time the tab is opened
+	}
 	s.featHidden = a.featHidden() // features_shown.go
 	if hidden && s.tab == artTabSideChat {
 		s.tab = artTabFiles
@@ -412,9 +426,19 @@ func (a *App) ux34Open(parentID, prompt string) {
 		a.showToast(i18n.T("chat.sideChat.noNesting", "Side chats cannot start side chats."))
 		return
 	}
+	if a.ux34Routed(parentID, func(o *App, p string) { o.ux34Open(p, prompt) }) {
+		return
+	}
 	s := a.artS()
 	s.keepTab = !s.hd // artHdBind keeps it by itself
 	a.artOpen(artTabSideChat)
+	if strings.TrimSpace(prompt) == "" {
+		if o, _, key := a.ux34OnScreen(parentID); o != a {
+			o.ux34Ask(key, "")
+			return
+		}
+	}
+	a.ux34ShowOlder(parentID, false)
 	key := a.ux34ActiveKey(parentID)
 	prompt = strings.TrimSpace(prompt)
 	if prompt != "" && (!ux34IsDraftKey(key) || ux34Busy[key] || strings.TrimSpace(a.draft[key]) != "") {
@@ -423,8 +447,8 @@ func (a *App) ux34Open(parentID, prompt string) {
 		key = a.ux34ActiveKey(parentID)
 	}
 	a.ux34Ask(key, "")
-	if prompt != "" {
-		a.ux34SubmitBlank(parentID, key, prompt)
+	if prompt != "" && !a.ux34SubmitBlank(parentID, key, prompt) && strings.TrimSpace(a.draft[key]) == "" {
+		a.uxDraftTake(key, prompt) // not connected, or no model yet: it is not lost
 	}
 }
 
@@ -447,6 +471,9 @@ func (a *App) ux34AskSelectionCite(ts *threadState, parentID, msgID, sel string,
 		a.showToast(i18n.T("chat.sideChat.noNesting", "Side chats cannot start side chats."))
 		return
 	}
+	if a.ux34Routed(parentID, func(o *App, p string) { o.ux34AskSelectionCite(nil, p, msgID, sel, parts) }) {
+		return
+	}
 	rt := ctBuild(ts, msgID, sel, parts)
 	if rt == nil {
 		rt = ux34FallbackCite(ts, parentID, sel)
@@ -457,6 +484,7 @@ func (a *App) ux34AskSelectionCite(ts *threadState, parentID, msgID, sel string,
 	s := a.artS()
 	s.keepTab = !s.hd // artHdBind keeps it by itself
 	a.artOpen(artTabSideChat)
+	a.ux34ShowOlder(parentID, false)
 	targetKey := a.ux34ActiveKey(parentID)
 	a.n3aAddCite(targetKey, rt)
 	a.n3aS().focus[targetKey] = true
@@ -921,11 +949,39 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 		return
 	}
 
+	owner, parentID, wait := a.ux34HomeOf(parentID) // ux34_side_home.go
+	if wait != nil {
+		ui.Column(c.Key("ux34-dock-asking")).Grow(1).FillWidth().Background(cp.Background).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() { msgSpin(c, 14, cp.MutedForeground) })
+		return
+	}
+	if owner != a {
+		owner.applyMarkdownTheme(p)
+	}
+	owner.ux34DockChats(c, cp, s, parentID)
+}
+
+// ux34DockChats draws parentID's strip and the side chat on screen, in the App
+// they run in.
+func (a *App) ux34DockChats(c *ui.Context, cp *theme.Palette, s *artState, parentID string) {
 	a.ux34Refresh(parentID)
-	activeKey := a.ux34ActiveKey(parentID)
-	a.ux34Strip(c, cp, parentID, a.ux34Tabs(parentID), activeKey)
-	activeKey = a.ux34ActiveKey(parentID) // the strip may have moved it
-	sideID := a.ux34ActiveSide(parentID)
+	tabs := a.ux34Tabs(parentID)
+	if old := a.ux34OlderTabs(parentID); len(old) > 0 {
+		tabs = append(slices.Clone(tabs), old...)
+	}
+	_, _, active := a.ux34OnScreen(parentID)
+	a.ux34Strip(c, cp, parentID, tabs, active)
+	o, parent, key := a.ux34OnScreen(parentID) // the strip may have moved it
+	o.ux34DockBody(c, cp, s, parent, key)
+}
+
+// ux34DockBody draws the side chat at activeKey and its composer.
+func (a *App) ux34DockBody(c *ui.Context, cp *theme.Palette, s *artState, parentID, activeKey string) {
+	sideID := ""
+	if !ux34IsDraftKey(activeKey) {
+		sideID = activeKey
+		a.ux34NoteShown(parentID)
+	}
 	pc := a.ux34DockPane(activeKey)
 
 	var ts *threadState

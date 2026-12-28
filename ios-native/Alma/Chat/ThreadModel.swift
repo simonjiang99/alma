@@ -45,7 +45,9 @@ final class ThreadModel {
     }
     /// What this chat is beside, for a side chat (SideChat.swift): its turns
     /// are limited by it wherever the chat is open.
-    private(set) var side: SideChat?
+    private(set) var side: SideChat? {
+        didSet { if app.isAside, side?.canRun == true { app.listenForAsks() } }
+    }
     /// The "Can run commands" switch on its way to the computer.
     @ObservationIgnored private var sideFlip: SideRecord?
     /// When the computer last took one: a fetch asked for before is older.

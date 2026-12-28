@@ -588,11 +588,26 @@ private struct RoomMembersSheet: View {
     @State private var role = "member"
     @State private var busy = false
     @State private var error: String?
+    @State private var creating = false
 
     private var memberIds: Set<String> { Set(room.members.map(\.botId)) }
     private var available: [BotProfile] { app.bots.bots.filter { $0.enabled && !memberIds.contains($0.id) } }
 
+    private func caption(_ m: BotRoomMember, roomModel: String?) -> String {
+        let key = BotRoomModels.key(
+            bot: app.bots.bots.first { $0.id == m.botId }?.model,
+            room: roomModel,
+            fallback: app.settings.defaultModel
+        )
+        return BotRoomModels.caption(
+            slug: m.slug,
+            role: room.mode == "group" ? nil : botRoleLabel(m.role),
+            model: key.map { BotRoomModels.name($0, in: app.models) }
+        )
+    }
+
     var body: some View {
+        let roomModel = app.threadModel(for: room.threadId).thread?.model
         NavigationStack {
             List {
                 if let error {
@@ -604,7 +619,7 @@ private struct RoomMembersSheet: View {
                             BotAvatarCircle(avatar: m.avatar, fallback: m.slug, colorHex: m.color, size: 28)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.name).font(.body)
-                                Text(room.mode == "group" ? "@\(m.slug)" : "@\(m.slug) · \(botRoleLabel(m.role))").font(.caption).foregroundStyle(.secondary)
+                                Text(caption(m, roomModel: roomModel)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
                             if room.members.count > 1 {
@@ -615,34 +630,38 @@ private struct RoomMembersSheet: View {
                         }
                     }
                 }
-                if !available.isEmpty {
-                    Section("Add Bot to Room") {
-                        // A group chat has no roles; only old lead rooms pick one.
-                        if room.mode != "group" {
-                            Picker("Role", selection: $role) {
-                                Text("Member").tag("member")
-                                Text("Lead").tag("lead")
-                                Text("Reviewer").tag("reviewer")
-                            }
-                            .pickerStyle(.segmented)
+                Section("Add Bot to Room") {
+                    // A group chat has no roles; only old lead rooms pick one.
+                    if room.mode != "group" {
+                        Picker("Role", selection: $role) {
+                            Text("Member").tag("member")
+                            Text("Lead").tag("lead")
+                            Text("Reviewer").tag("reviewer")
                         }
-                        ForEach(available) { b in
-                            Button {
-                                add(b.id)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    BotAvatarCircle(avatar: b.avatar, fallback: b.slug, colorHex: b.color, size: 28)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(b.name).foregroundStyle(Theme.Text.primary)
-                                        Text("@\(b.slug)").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
-                                }
-                            }
-                            .disabled(busy)
-                        }
+                        .pickerStyle(.segmented)
                     }
+                    ForEach(available) { b in
+                        Button {
+                            add(b.id)
+                        } label: {
+                            HStack(spacing: 10) {
+                                BotAvatarCircle(avatar: b.avatar, fallback: b.slug, colorHex: b.color, size: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(b.name).foregroundStyle(Theme.Text.primary)
+                                    Text("@\(b.slug)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
+                            }
+                        }
+                        .disabled(busy)
+                    }
+                    // A bot that does not exist yet is made here and joins,
+                    // rather than on the Bots page first (X: @Tom75921632).
+                    Button("Create Bot") { creating = true }
+                        .foregroundStyle(Theme.accent)
+                        .disabled(busy)
+                        .accessibilityIdentifier("room-create-bot")
                 }
             }
             .clearOnGlass()
@@ -653,6 +672,9 @@ private struct RoomMembersSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .sheet(isPresented: $creating) {
+            CreateBotSheet { add($0.id) }
+        }
     }
 
     private func add(_ botId: String) {
@@ -1729,6 +1751,8 @@ private struct JoinGroupSheet: View {
 struct CreateBotSheet: View {
     @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
+    /// Told of the new bot as the sheet closes: a room adds it as a member.
+    var onCreated: (BotProfile) -> Void = { _ in }
 
     @State private var name = ""
     @State private var slug = ""
@@ -1802,9 +1826,10 @@ struct CreateBotSheet: View {
         Task {
             defer { busy = false }
             do {
-                _ = try await api.createBot(.object(body))
+                let made = try await api.createBot(.object(body))
                 await app.bots.refresh(api)
                 dismiss()
+                onCreated(made)
             } catch {
                 self.error = error.localizedDescription
             }
@@ -1818,9 +1843,10 @@ struct CreateBotSheet: View {
         Task {
             defer { busy = false }
             do {
-                _ = try await api.createBotFromTemplate(templateId)
+                let made = try await api.createBotFromTemplate(templateId)
                 await app.bots.refresh(api)
                 dismiss()
+                onCreated(made)
             } catch {
                 self.error = error.localizedDescription
             }

@@ -243,6 +243,10 @@ struct AgentPaneView: View {
             .headerInPage(headerInPage) { paneHeader(agents, pane, current) }
             .environment(lightbox)
             .sideChats(sideDoor, offered: offersSide(pane)) { askSide(pane, quote: $0, question: $1) }
+            // Asked ahead, so a side chat opens without a wait.
+            .task(id: agents.connected) {
+                if let computer, agents.connected, offersSide(pane) { await app.askRunsSideChats(computer) }
+            }
             .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
             #if DEBUG
             .task {
@@ -510,10 +514,9 @@ extension AgentPaneView {
     /// A side chat about the session here; what it brings back is quoted in
     /// the chat's composer, as a passage of a file is.
     private func askSide(_ pane: HerdrPane, quote: ReplyTo?, question: String?) -> SideChatAsk? {
-        guard let about = app.sideAgent(pane, on: computer, title: name(of: pane)) else { return nil }
-        return SideChatAsk(app, about: about, quote: quote, question: question) { text, lastId in
+        app.sideAsk(pane, on: computer, title: name(of: pane), quote: quote, question: question) { text, lastId in
             withAnimation(Motion.snappy) { mode = .chat }
-            sideBack = AgentQuote(cite: Cite(messageId: lastId ?? "", threadId: about.parent, text: String(text.prefix(Cite.textMax)), prefix: "", suffix: ""),
+            sideBack = AgentQuote(cite: Cite(messageId: lastId ?? "", threadId: SideAgent.prefix + pane.id, text: String(text.prefix(Cite.textMax)), prefix: "", suffix: ""),
                                   text: text)
         }
     }
