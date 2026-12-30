@@ -318,6 +318,7 @@
             "emptyHint": "暫存是空的。輸入框裡有內容時按 {{key}} 即可暫存。"
         },
         "continueTurnMessage": "繼續",
+        "responseInterrupted": "回覆已中斷，以上內容可能不完整。可以繼續提問。",
         "enterToContinue": "按 Enter 繼續，或輸入新訊息",
         "loadSlow": "對話仍在載入…",
         "loadFailed": "無法載入這個對話",
@@ -362,7 +363,7 @@
         "askAnything": "隨便問 — @ 引用檔案，/ 使用指令",
         "expandComposer": "展開輸入框",
         "collapseComposer": "收起輸入框",
-        "moreOptions": "更多選項",
+        "addMenu": "新增檔案和更多",
         "scheduledSend": {
             "menu": "排程傳送…",
             "title": "排程傳送",
@@ -635,6 +636,9 @@
             "submitDenyReason": "提交拒絕原因",
             "alwaysAllowChat": "在此對話中始終允許",
             "revoked": "此對話會重新詢問工具權限",
+            "askDetail": "工具執行前先問你",
+            "autoDetail": "只有危險指令才問你",
+            "bypassDetail": "這個對話裡不再詢問",
             "reasonRule": "這類指令可能刪除或覆蓋檔案、改動程式碼儲存庫或安裝軟體。",
             "reasonUnchecked": "Alma 沒能自動檢查這條指令（未設定工具模型或檢查失敗），所以先問你。",
             "riskLow": "低風險",
@@ -1148,6 +1152,7 @@
         },
         "generalGroups": {
             "models": "模型",
+            "permissions": "工具權限",
             "behavior": "行為",
             "system": "系統"
         },
@@ -1512,6 +1517,7 @@
             "openLogFolder": "開啟日誌資料夾",
             "permissionRequest": {
                 "autoApprove": "自動批准所有工具請求",
+                "defaultMode": "預設權限模式",
                 "highRiskOnly": "只在高危指令時詢問"
             },
             "analytics": {
@@ -1759,6 +1765,9 @@
             "acpIdleTimeoutMinutes": "ACP 代理程式空閒回收時間",
             "acpIdleTimeoutDesc": "再傳訊息時，代理程式支援的話會接回原會話",
             "acpMaxIdleSessions": "保留的空閒 ACP 代理程式數",
+            "codexEphemeralChats": "聊天使用臨時 Codex 會話",
+            "codexEphemeralDesc": "Codex（ACP）不在 ~/.codex/sessions 留下記錄，聊天內容仍保存在 Alma。需要 codex-acp 2.17 或更新版本",
+            "codexEphemeralScheduled": "排程任務使用臨時 Codex 會話",
             "imageOffloadAt": "請求中保留的圖片數",
             "imageOffloadDesc": "一次請求裡的圖片達到這個數，最早的一半改為以檔案路徑傳送。0 = 從不",
             "showTokenUsage": "顯示 token 使用情況",
@@ -2033,6 +2042,14 @@
         },
         "mobileRelay": {
             "title": "遠端存取",
+            "signIn": {
+                "away": "手機出門後會連不上這台電腦。",
+                "soon": "到期後，手機出門就連不上這台電腦。",
+                "key": "中繼拒絕了這台電腦的金鑰",
+                "expiring": "遠端存取的登入將於{{date}}到期",
+                "expired": "遠端存取的登入已過期",
+                "refused": "中繼拒絕了這台電腦的登入"
+            },
             "description": "透過中繼連線，不必開放連接埠。",
             "relayConnection": "中繼連線",
             "deviceName": "裝置名稱",
@@ -2409,6 +2426,10 @@
             "nextTurn": {
                 "label": "下一輪",
                 "description": "把目前對話捲動到下一則提問，最後一輪之後回到底部"
+            },
+            "retryTurn": {
+                "label": "重試中斷的回覆",
+                "description": "重新執行意外中斷的這一輪，已完成的步驟會保留並接著做"
             },
             "regenerateTitle": {
                 "label": "重新生成標題",
@@ -3961,6 +3982,11 @@
         }
     },
     "sidebar": {
+        "quota": {
+            "off": "關閉",
+            "offDone": "剩餘額度已關閉",
+            "offHint": "不再讀取。可在「設定 → 通用 → 顯示哪些功能」重新開啟。"
+        },
         "collapseAllProjects": "摺疊所有專案",
         "expandAllProjects": "展開所有專案",
         "trash": {
@@ -7308,6 +7334,7 @@
         "parallelMore": "增加",
         "follow": "個人代理程式跟進",
         "archiveDone": "驗收後封存卡片的對話",
+        "worktrees": "每張卡片使用獨立的 Git 工作樹",
         "storeInProject": "存到專案裡",
         "syncIssues": "同步 Issue",
         "issueLabel": "只要帶此標籤的",

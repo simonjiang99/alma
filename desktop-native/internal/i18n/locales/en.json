@@ -365,7 +365,7 @@
         "askAnything": "Ask anything — @ for files, / for commands",
         "expandComposer": "Expand the message box",
         "collapseComposer": "Collapse the message box",
-        "moreOptions": "More options",
+        "addMenu": "Add files and more",
         "scheduledSend": {
             "menu": "Schedule a send…",
             "title": "Schedule a send",
@@ -640,6 +640,9 @@
             "submitDenyReason": "Submit Deny Reason",
             "alwaysAllowChat": "Allow in This Chat",
             "revoked": "This chat asks before using tools again",
+            "askDetail": "Tools ask before they run",
+            "autoDetail": "Only dangerous commands ask",
+            "bypassDetail": "Nothing asks in this chat",
             "reasonRule": "Commands like this can delete or overwrite files, change the repository, or install software.",
             "reasonUnchecked": "Alma couldn't check this command (no tool model, or the check failed), so it asks first.",
             "riskLow": "Low risk",
@@ -1157,6 +1160,7 @@
         },
         "generalGroups": {
             "models": "Models",
+            "permissions": "Tool permissions",
             "behavior": "Behavior",
             "system": "System"
         },
@@ -1521,6 +1525,7 @@
             "openLogFolder": "Open log folder",
             "permissionRequest": {
                 "autoApprove": "Auto-approve all tool requests",
+                "defaultMode": "Default permission mode",
                 "highRiskOnly": "Ask only for high-risk commands"
             },
             "analytics": {
@@ -1768,6 +1773,9 @@
             "acpIdleTimeoutMinutes": "ACP agent idle timeout",
             "acpIdleTimeoutDesc": "Your next message resumes its session when the agent supports it",
             "acpMaxIdleSessions": "Idle ACP agents kept",
+            "codexEphemeralChats": "Temporary Codex sessions in chats",
+            "codexEphemeralDesc": "Codex (ACP) saves nothing in ~/.codex/sessions; the chat stays in Alma. Needs codex-acp 2.17 or later",
+            "codexEphemeralScheduled": "Temporary Codex sessions in scheduled tasks",
             "imageOffloadAt": "Images kept in a request",
             "imageOffloadDesc": "When a chat's request carries this many images, the oldest half are sent as file paths. 0 = never",
             "showTokenUsage": "Show token usage",
@@ -2042,6 +2050,14 @@
         },
         "mobileRelay": {
             "title": "Remote access",
+            "signIn": {
+                "away": "Your phone can't reach this computer when you're out.",
+                "soon": "After that your phone can't reach this computer when you're out.",
+                "key": "The relay refused its key",
+                "expiring": "Remote access sign-in ends {{date}}",
+                "expired": "Remote access sign-in expired",
+                "refused": "The relay refused this computer's sign-in"
+            },
             "description": "Connects through a relay, so there are no ports to open.",
             "relayConnection": "Relay connection",
             "deviceName": "Device name",
@@ -2418,6 +2434,10 @@
             "nextTurn": {
                 "label": "Next turn",
                 "description": "Scroll the open thread to the next prompt, or past the last to the end"
+            },
+            "retryTurn": {
+                "label": "Retry interrupted turn",
+                "description": "Run a turn that was cut off again, going on from the steps it finished"
             },
             "regenerateTitle": {
                 "label": "Regenerate title",
@@ -4041,7 +4061,10 @@
         "quota": {
             "title": "Quota left",
             "pin": "Show in the sidebar",
-            "unpin": "Take out of the sidebar"
+            "unpin": "Take out of the sidebar",
+            "off": "Turn off",
+            "offDone": "Quota left is off",
+            "offHint": "Nothing is read any more. Turn it on again in Settings → General → Features to show."
         },
         "background": {
             "shelf": "Background",
@@ -7397,6 +7420,7 @@
         "parallelMore": "More",
         "follow": "Personal agent follows",
         "archiveDone": "Archive a card's chat once it's done",
+        "worktrees": "A Git worktree for each card",
         "storeInProject": "Store in project",
         "syncIssues": "Sync issues",
         "issueLabel": "Only with label",

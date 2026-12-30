@@ -364,7 +364,7 @@
         "askAnything": "随便问 — @ 引用文件，/ 使用命令",
         "expandComposer": "展开输入框",
         "collapseComposer": "收起输入框",
-        "moreOptions": "更多选项",
+        "addMenu": "添加文件和更多",
         "scheduledSend": {
             "menu": "定时发送…",
             "title": "定时发送",
@@ -639,6 +639,9 @@
             "submitDenyReason": "提交拒绝原因",
             "alwaysAllowChat": "在此对话中始终允许",
             "revoked": "此对话会重新询问工具权限",
+            "askDetail": "工具运行前先问你",
+            "autoDetail": "只有危险命令才问你",
+            "bypassDetail": "这个对话里不再询问",
             "reasonRule": "这类命令可能删除或覆盖文件、改动代码仓库或安装软件。",
             "reasonUnchecked": "Alma 没能自动检查这条命令（未设置工具模型或检查失败），所以先问你。",
             "riskLow": "低风险",
@@ -1155,6 +1158,7 @@
         },
         "generalGroups": {
             "models": "模型",
+            "permissions": "工具权限",
             "behavior": "行为",
             "system": "系统"
         },
@@ -1519,6 +1523,7 @@
             "openLogFolder": "打开日志文件夹",
             "permissionRequest": {
                 "autoApprove": "自动批准所有工具请求",
+                "defaultMode": "默认权限模式",
                 "highRiskOnly": "只在高危命令时询问"
             },
             "analytics": {
@@ -1766,6 +1771,9 @@
             "acpIdleTimeoutMinutes": "ACP 智能体空闲回收时间",
             "acpIdleTimeoutDesc": "再发消息时，智能体支持的话会接回原会话",
             "acpMaxIdleSessions": "保留的空闲 ACP 智能体数",
+            "codexEphemeralChats": "聊天使用临时 Codex 会话",
+            "codexEphemeralDesc": "Codex（ACP）不在 ~/.codex/sessions 留记录，聊天内容仍保存在 Alma。需要 codex-acp 2.17 或更高版本",
+            "codexEphemeralScheduled": "定时任务使用临时 Codex 会话",
             "imageOffloadAt": "请求中保留的图片数",
             "imageOffloadDesc": "一次请求里的图片达到这个数，最早的一半改为以文件路径发送。0 = 从不",
             "showTokenUsage": "显示令牌使用情况",
@@ -2040,6 +2048,14 @@
         },
         "mobileRelay": {
             "title": "远程访问",
+            "signIn": {
+                "away": "手机出门后会连不上这台电脑。",
+                "soon": "到期后，手机出门就连不上这台电脑。",
+                "key": "中继拒绝了这台电脑的密钥",
+                "expiring": "远程访问的登录将于{{date}}到期",
+                "expired": "远程访问的登录已过期",
+                "refused": "中继拒绝了这台电脑的登录"
+            },
             "description": "通过中继连接，不用开放端口。",
             "relayConnection": "中继连接",
             "deviceName": "设备名称",
@@ -2416,6 +2432,10 @@
             "nextTurn": {
                 "label": "下一轮",
                 "description": "把当前对话滚动到下一条提问，最后一轮之后回到底部"
+            },
+            "retryTurn": {
+                "label": "重试中断的回复",
+                "description": "重新运行意外中断的这一轮，已完成的步骤会保留并接着做"
             },
             "regenerateTitle": {
                 "label": "重新生成标题",
@@ -4039,7 +4059,10 @@
         "quota": {
             "title": "剩余额度",
             "pin": "在侧边栏显示",
-            "unpin": "不在侧边栏显示"
+            "unpin": "不在侧边栏显示",
+            "off": "关闭",
+            "offDone": "剩余额度已关闭",
+            "offHint": "不再读取。可在「设置 → 通用 → 显示哪些功能」重新打开。"
         },
         "background": {
             "shelf": "后台任务",
@@ -7373,6 +7396,7 @@
         "parallelMore": "增加",
         "follow": "个人智能体跟进",
         "archiveDone": "验收后归档卡片的对话",
+        "worktrees": "每张卡片用独立的 Git 工作树",
         "storeInProject": "存到项目里",
         "syncIssues": "同步 Issue",
         "issueLabel": "只要带此标签的",

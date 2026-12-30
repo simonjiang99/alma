@@ -364,7 +364,7 @@
         "askAnything": "何でも聞いてください — @ でファイル、/ でコマンド",
         "expandComposer": "入力欄を広げる",
         "collapseComposer": "入力欄を元に戻す",
-        "moreOptions": "その他のオプション",
+        "addMenu": "ファイルの追加など",
         "scheduledSend": {
             "menu": "予約送信…",
             "title": "予約送信",
@@ -595,6 +595,9 @@
             "submitDenyReason": "拒否理由を送信",
             "alwaysAllowChat": "このチャットでは常に許可",
             "revoked": "このチャットは再びツールの許可を確認します",
+            "askDetail": "ツールの実行前に確認します",
+            "autoDetail": "危険なコマンドだけ確認します",
+            "bypassDetail": "このチャットでは確認しません",
             "reasonRule": "この種のコマンドは、ファイルの削除や上書き、リポジトリの変更、ソフトウェアのインストールを行う可能性があります。",
             "reasonUnchecked": "Alma はこのコマンドを自動でチェックできなかった（ツールモデル未設定、またはチェックの失敗）ため、先に確認しています。",
             "riskLow": "低リスク",
@@ -1256,6 +1259,7 @@
         },
         "generalGroups": {
             "models": "モデル",
+            "permissions": "ツールの権限",
             "behavior": "動作",
             "system": "システム"
         },
@@ -1616,6 +1620,7 @@
             "openLogFolder": "ログフォルダを開く",
             "permissionRequest": {
                 "autoApprove": "すべてのツールリクエストを自動承認",
+                "defaultMode": "デフォルトの権限モード",
                 "highRiskOnly": "高リスクのコマンドのみ確認"
             },
             "analytics": {
@@ -1746,6 +1751,9 @@
             "acpIdleTimeoutMinutes": "ACPエージェントのアイドル終了時間",
             "acpIdleTimeoutDesc": "次のメッセージで、対応するエージェントはセッションを再開します",
             "acpMaxIdleSessions": "保持するアイドルACPエージェント数",
+            "codexEphemeralChats": "チャットで一時的なCodexセッションを使う",
+            "codexEphemeralDesc": "Codex（ACP）は~/.codex/sessionsに記録を残さず、チャットはAlmaに残ります。codex-acp 2.17以降が必要です",
+            "codexEphemeralScheduled": "スケジュールタスクで一時的なCodexセッションを使う",
             "imageOffloadAt": "リクエストに残す画像数",
             "imageOffloadDesc": "リクエスト内の画像がこの数に達すると、古い半分をファイルパスとして送ります。0 = しない",
             "showTokenUsage": "トークン使用量を表示",
@@ -2020,6 +2028,14 @@
         },
         "mobileRelay": {
             "title": "リモートアクセス",
+            "signIn": {
+                "away": "外出先のスマホからこのコンピュータに接続できません。",
+                "soon": "期限を過ぎると、外出先のスマホから接続できなくなります。",
+                "key": "リレーがこのコンピュータのキーを拒否しました",
+                "expiring": "リモートアクセスのサインインは{{date}}に期限が切れます",
+                "expired": "リモートアクセスのサインインの期限が切れました",
+                "refused": "リレーがこのコンピュータのサインインを拒否しました"
+            },
             "description": "リレー経由で接続するため、ポートを開ける必要はありません。",
             "relayConnection": "リレー接続",
             "deviceName": "デバイス名",
@@ -2396,6 +2412,10 @@
             "nextTurn": {
                 "label": "次のターン",
                 "description": "開いているスレッドを次のプロンプトへ、最後のあとは末尾へスクロール"
+            },
+            "retryTurn": {
+                "label": "中断したターンを再試行",
+                "description": "途中で切れたターンをもう一度実行し、完了済みの手順があれば続きから進める"
             },
             "regenerateTitle": {
                 "label": "タイトルを再生成",
@@ -4025,7 +4045,10 @@
         "quota": {
             "title": "利用枠の残り",
             "pin": "サイドバーに表示",
-            "unpin": "サイドバーに表示しない"
+            "unpin": "サイドバーに表示しない",
+            "off": "オフにする",
+            "offDone": "利用枠の残りをオフにしました",
+            "offHint": "今後は読み取りません。設定 → 一般 → 表示する機能 で戻せます。"
         },
         "background": {
             "shelf": "バックグラウンド",
@@ -7350,6 +7373,7 @@
         "parallelMore": "増やす",
         "follow": "パーソナルエージェントが追跡",
         "archiveDone": "完了したカードのチャットをアーカイブ",
+        "worktrees": "カードごとに Git ワークツリーを使う",
         "storeInProject": "プロジェクトに保存",
         "syncIssues": "Issue を同期",
         "issueLabel": "ラベルで絞り込む",

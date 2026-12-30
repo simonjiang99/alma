@@ -24,6 +24,9 @@ final class ThreadModel {
     /// row turns Lead mode on before the first message goes, so the first
     /// turn already leads.
     var startsLead = false
+    /// The permission mode picked in the draft (ToolModes): its row takes
+    /// it before the first message goes, so the first turn has it.
+    var startMode: ToolMode?
     /// Whether the chat has a stocking in it, and so snow.
     @ObservationIgnored let christmas = Christmas.Scan()
     private unowned let app: AppModel
@@ -302,6 +305,7 @@ final class ThreadModel {
             takeServerPath(t.activePath)
             workspace.rebind(threadId: t.id)
             app.adoptDraft(self, as: t.id)
+            app.toolModes.created(t.id)
             // Another project picked from the menu while the row was made.
             if draftWorkspaceId != asked { Task { [app, draftWorkspaceId] in await app.setThreadProject(t.id, to: draftWorkspaceId) } }
             if startsLead, let api {
@@ -313,6 +317,15 @@ final class ThreadModel {
                     Log.chat.error("lead start failed \(t.id): \(error.localizedDescription)")
                 }
             }
+            // The computer's default needs no row of its own.
+            if let startMode, startMode != app.toolModes.chats[ToolModes.newChat]?.mode ?? .ask, let api {
+                // Not fatal either: the chat is as any new one.
+                do {
+                    try await app.toolModes.set(t.id, startMode, api: api)
+                } catch {
+                    Log.chat.error("permission mode failed \(t.id): \(error.localizedDescription)")
+                }
+            }
             lastError = nil
             onCreated?(t)
             return true
@@ -321,6 +334,10 @@ final class ThreadModel {
             return false
         }
     }
+
+    #if DEBUG
+    func devCreate() { Task { _ = await ensureCreated() } }
+    #endif
 
     /// True once the server row exists; a failed creation is retried here.
     private func ensureCreated() async -> Bool {

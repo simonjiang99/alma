@@ -119,10 +119,18 @@ func (a asker) ask(op string, kv ...any) (int, *jsonx.Object) {
 	if a.w != "" {
 		in.Set("workspace", a.w)
 	}
+	// The first ask of a browser starts it as well, and on a cold computer
+	// that alone can take over ten seconds (start gives it 45).
+	most := 8 * time.Second
+	a.b.mu.Lock()
+	if a.b.live == nil {
+		most = 45 * time.Second
+	}
+	a.b.mu.Unlock()
 	at := time.Now()
 	st, out := a.b.Request(context.Background(), op, in)
 	o, _ := jsonx.AsObject(out)
-	if d := time.Since(at); d > 8*time.Second {
+	if d := time.Since(at); d > most {
 		a.t.Errorf("%s took %v", op, d)
 	}
 	return st, o

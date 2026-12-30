@@ -44,7 +44,7 @@ func (a *App) sbOpenMenu(id string, x, y float32) {
 	a.sb.menu = &sbMenuState{threadID: id, x: x, y: y}
 	a.sb.subOpen = ""
 	a.armedDelete = ""
-	a.cgLoad(a.client) // one given on a phone or in another window
+	a.cgLoad(a.client, id) // one given on a phone or in another window
 }
 
 const (

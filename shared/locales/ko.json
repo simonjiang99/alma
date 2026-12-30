@@ -365,7 +365,7 @@
         "askAnything": "무엇이든 물어보세요 — @로 파일, /로 명령",
         "expandComposer": "Composer 펼치기",
         "collapseComposer": "Composer 접기",
-        "moreOptions": "옵션 더 보기",
+        "addMenu": "파일 추가 및 기타",
         "scheduledSend": {
             "menu": "보내기 예약…",
             "title": "보내기 예약",
@@ -640,6 +640,9 @@
             "submitDenyReason": "거부 이유 제출",
             "alwaysAllowChat": "이 채팅에서 허용",
             "revoked": "이제 이 채팅에서 툴을 쓰기 전에 다시 물어봐요",
+            "askDetail": "도구를 실행하기 전에 묻습니다",
+            "autoDetail": "위험한 명령만 묻습니다",
+            "bypassDetail": "이 대화에서는 묻지 않습니다",
             "reasonRule": "이런 명령은 파일을 삭제하거나 덮어쓰고, 저장소를 변경하거나, 소프트웨어를 설치할 수 있어요.",
             "reasonUnchecked": "Alma가 이 명령을 확인하지 못해서(툴 모델이 없거나 확인에 실패함) 먼저 물어봐요.",
             "riskLow": "위험 낮음",
@@ -1157,6 +1160,7 @@
         },
         "generalGroups": {
             "models": "모델",
+            "permissions": "도구 권한",
             "behavior": "동작",
             "system": "시스템"
         },
@@ -1521,6 +1525,7 @@
             "openLogFolder": "로그 폴더 열기",
             "permissionRequest": {
                 "autoApprove": "모든 툴 요청 자동 승인",
+                "defaultMode": "기본 권한 모드",
                 "highRiskOnly": "위험도가 높은 명령만 확인"
             },
             "analytics": {
@@ -1768,6 +1773,9 @@
             "acpIdleTimeoutMinutes": "ACP 에이전트 유휴 시간 제한",
             "acpIdleTimeoutDesc": "다음 메시지를 보내면, 지원하는 에이전트는 세션을 이어가요",
             "acpMaxIdleSessions": "유지할 유휴 ACP 에이전트 수",
+            "codexEphemeralChats": "채팅에서 임시 Codex 세션 사용",
+            "codexEphemeralDesc": "Codex(ACP)가 ~/.codex/sessions에 기록을 남기지 않고, 채팅은 Alma에 남아요. codex-acp 2.17 이상이 필요해요",
+            "codexEphemeralScheduled": "예약 작업에서 임시 Codex 세션 사용",
             "imageOffloadAt": "Request에 유지할 이미지 수",
             "imageOffloadDesc": "채팅의 request에 이미지가 이만큼 쌓이면 오래된 절반은 파일 경로로 보내요. 0 = 안 함",
             "showTokenUsage": "토큰 사용량 표시",
@@ -2042,6 +2050,14 @@
         },
         "mobileRelay": {
             "title": "원격 접속",
+            "signIn": {
+                "away": "밖에서는 휴대폰으로 이 컴퓨터에 연결할 수 없어요.",
+                "soon": "만료되면 밖에서 휴대폰으로 이 컴퓨터에 연결할 수 없어요.",
+                "key": "Relay가 이 컴퓨터의 키를 거부했어요",
+                "expiring": "원격 접속 로그인이 {{date}}에 만료돼요",
+                "expired": "원격 접속 로그인이 만료됐어요",
+                "refused": "Relay가 이 컴퓨터의 로그인을 거부했어요"
+            },
             "description": "Relay를 거쳐 연결하므로 포트를 열 필요가 없어요.",
             "relayConnection": "Relay 연결",
             "deviceName": "기기 이름",
@@ -2418,6 +2434,10 @@
             "nextTurn": {
                 "label": "다음 Turn",
                 "description": "열린 채팅에서 다음 프롬프트로 스크롤하고, 마지막 프롬프트를 지나면 맨 끝으로 가요"
+            },
+            "retryTurn": {
+                "label": "중단된 Turn 다시 시도",
+                "description": "도중에 끊긴 Turn을 다시 실행하고, 끝난 단계가 있으면 이어서 진행해요"
             },
             "regenerateTitle": {
                 "label": "제목 다시 생성",
@@ -4041,7 +4061,10 @@
         "quota": {
             "title": "남은 할당량",
             "pin": "사이드바에 표시",
-            "unpin": "사이드바에서 빼기"
+            "unpin": "사이드바에서 빼기",
+            "off": "끄기",
+            "offDone": "남은 할당량을 껐습니다",
+            "offHint": "더 이상 읽지 않습니다. 설정 → 일반 → 표시할 기능에서 다시 켤 수 있습니다."
         },
         "background": {
             "shelf": "백그라운드",
@@ -7397,6 +7420,7 @@
         "parallelMore": "늘리기",
         "follow": "개인 에이전트가 지켜보기",
         "archiveDone": "카드가 완료되면 채팅 아카이브",
+        "worktrees": "카드마다 별도 Git 워크트리 사용",
         "storeInProject": "프로젝트에 저장",
         "syncIssues": "이슈 동기화",
         "issueLabel": "이 라벨이 있는 이슈만",

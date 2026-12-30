@@ -345,6 +345,7 @@ func init() {
 	// decides (toolapproval.AutoApproveOn). Shown on here, it promised what
 	// nobody did, and every command still asked (#301; X: @T_t__biu).
 	settingsDefaults["security.autoApproveToolRequests"] = false
+	settingsDefaults[cmpPermDefaultPath] = "ask"
 }
 
 // a2AdoptConfig is CrystalCard / ThreadBriefCard's mutate() after a save:
