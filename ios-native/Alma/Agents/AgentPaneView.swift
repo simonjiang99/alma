@@ -185,6 +185,7 @@ struct AgentPaneView: View {
                 if let h { lastPane = h.pane; lastHere = h }
                 // Open on screen, a finished agent has been read.
                 agentsHere?.markRead(paneID)
+                if let at = computer ?? app.pairing?.id { app.inbox.seen(computer: at, key: "herdr:" + HerdrScope.local(paneID)) }
             }
             // A chat a card started: its title menu opens the board. Boards
             // are the computer on screen's.
@@ -1248,6 +1249,7 @@ private struct AgentChatView: View {
             let firstLoadedUserId: String?
             let runs: CommandRuns
             let cites: [String: [Cite]]
+            let sentPaths: Set<String>
             let settledStepSig: String
         }
 
@@ -1323,6 +1325,11 @@ private struct AgentChatView: View {
             let allForCites = sending.isEmpty ? items : (items + sending)
             var cites = HerdrQuote.cites(in: allForCites, paneID: paneID)
             if let old = cached?.cites, old == cites { cites = old }
+            var sentPaths = Set<String>()
+            for item in items {
+                for sent in item.tool?.sent ?? [] { sentPaths.insert(sent.path) }
+            }
+            if let old = cached?.sentPaths, old == sentPaths { sentPaths = old }
             let settledStepSig: String = {
                 let trailingID = working ? (liveGroups.last ?? olderGroups.last)?.id : nil
                 var count = 0
@@ -1357,6 +1364,7 @@ private struct AgentChatView: View {
                 firstLoadedUserId: firstLoadedUserId,
                 runs: runs,
                 cites: cites,
+                sentPaths: sentPaths,
                 settledStepSig: settledStepSig
             )
             lastItems = items
@@ -2629,6 +2637,8 @@ private struct AgentChatView: View {
             runs: derived.runs,
             cites: derived.cites,
             turnUsers: derived.turnUsers,
+            folder: pane.cwd,
+            sentPaths: derived.sentPaths,
             quote: actions.onQuote,
             rewind: rewindable ? actions.onRewind : nil,
             edit: rewindable ? actions.onEdit : nil,
@@ -2652,7 +2662,7 @@ private struct AgentChatView: View {
                 railGrip: railGrip,
                 railHeld: railHeld,
                 showsIndicator: marks.count <= 1 || finding,
-                onLoadEarlier: { loadOlder() },
+                onLoadEarlier: { await loadOlder() },
                 onFollowChanged: { if following != $0 { following = $0 } },
                 onAtBottomChanged: { if atBottom != $0 { atBottom = $0 } },
                 onDragBegan: {
@@ -2710,7 +2720,7 @@ private struct AgentChatView: View {
             if let first = model.items.first?.id { list.scroll(to: first, fraction: 0, animated: false) }
             for _ in 0..<n {
                 try? await Task.sleep(for: .seconds(3))
-                loadOlder()
+                _ = await loadOlder()
             }
         }
         #endif
@@ -3011,7 +3021,7 @@ private struct AgentChatView: View {
         let items = Array(model.items)
         let cites = derivedCache.cachedCites(items: items, paneID: model.paneID)
             ?? HerdrQuote.cites(in: items, paneID: model.paneID)
-        findHits = AgentFind.hits(findQuery, in: model.items, cites: cites, cache: findCache)
+        findHits = AgentFind.hits(findQuery, in: model.items, cites: cites, folder: pane.cwd, cache: findCache)
         if !queryChanged, let prev {
             if let i = findHits.firstIndex(where: { $0.item == prev.item && $0.line == prev.line && $0.occ == prev.occ })
                 ?? findHits.lastIndex(where: { $0.item == prev.item }) {
@@ -3057,7 +3067,12 @@ private struct AgentChatView: View {
         Task { @MainActor in
             for _ in 0..<20 {
                 let before = model.olderCount
-                await model.loadOlder(backend)
+                if model.loadingOlder {
+                    // One on its way already, asked for by the list.
+                    while model.loadingOlder { try? await Task.sleep(for: .milliseconds(50)) }
+                } else {
+                    await model.loadOlder(backend)
+                }
                 // Gone from the page, or the page didn't come.
                 guard finding, model.olderCount != before else { break }
                 refind(queryChanged: false)
@@ -3092,11 +3107,11 @@ private struct AgentChatView: View {
     }
 
     /// Loads the page before the first row. The list keeps the rows on
-    /// screen where they are as it lands above them.
-    private func loadOlder() {
-        let backend = agents.backend
-        guard model.hasOlder, !model.loadingOlder else { return }
-        Task { await model.loadOlder(backend) }
+    /// screen where they are as it lands above them. False: it didn't come,
+    /// or the find bar is going through the earlier ones itself.
+    private func loadOlder() async -> Bool {
+        guard !findLoading else { return false }
+        return await model.loadOlder(agents.backend)
     }
 }
 

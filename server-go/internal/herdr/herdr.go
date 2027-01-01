@@ -91,6 +91,8 @@ type Service struct {
 	// DoneChanged tells the Go Runtime's hub the updated tab→markedMs map
 	// (done.go); nil: no Done here.
 	DoneChanged DoneChanged
+	// OnTabs hears each TabsSeen, for the inbox.
+	OnTabs func()
 	// MainChats is the panes of swarms' workers and leads' threads, each
 	// with its main chat's (tabwatch.go); nil: none.
 	MainChats func() map[string]string
@@ -146,6 +148,7 @@ type Service struct {
 	chat   chatState
 	b88State
 	launches launchState     // POST /api/herdr/launch (launch.go)
+	farPRs   farPRs          // InboxPR on other computers (inboxprs.go)
 	prs      prCache         // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
 	landed   landedCache     // GET /api/herdr/landed (landed.go)
 	pulls    pullCache       // one pull request by its address, for a lead (pull.go)

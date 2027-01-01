@@ -231,10 +231,10 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 					}
 				}}))
 			if vbMac {
-				glassOn := s.get(vbGlassPath) != false
+				glassOn := s.get(vbGlassPath) == true
 				a2Mark(c, p, "settings-ui-translucent-glass", sRowOf(c.Key(vbGlassPath), p, sRowSpec{
 					title: T("settings.ui.translucentGlass", "Translucent glass"),
-					desc:  T("settings.ui.translucentGlassDesc", "Let the desktop show softly behind the sidebar and dark panels"),
+					desc:  T("settings.ui.translucentGlassDesc", "Softly frost the sidebar behind the window while keeping the chat canvas solid"),
 					reset: s.resetFor(vbGlassPath),
 					control: func() {
 						if sSwitch(c, p, T("settings.ui.translucentGlass", "Translucent glass"), glassOn) {
@@ -364,7 +364,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			if a.hdsHerdrOn() && a.hdsAlmaOn() { // both sides in use (hds_merge.go)
 				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr agents in Alma's sidebar"), "")
 			}
-			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a lead's chats under it"), "")
+			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold child chats under their main chat"), "")
 			switchRow("settings-ui-bot-dm-view", botDMChatViewPath, T("settings.ui.botDMChatView", "Bot DMs in the chat view"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go
 				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large window corners (26px)"), "")
