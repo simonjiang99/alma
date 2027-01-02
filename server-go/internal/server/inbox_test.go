@@ -405,6 +405,33 @@ func TestInboxReplies(t *testing.T) {
 	g.want("")
 }
 
+// A routine that runs for a chat is one row, the chat's: its answer is posted
+// there, and the hidden chat it ran in says the same. One with no chat of its
+// own, and one that failed, have nowhere else to be read.
+func TestInboxRoutineOnce(t *testing.T) {
+	g := newInboxRig(t)
+	g.thread("chat", "Daily digest", "")
+	g.thread("run", "⏰ Cron: Daily digest", `{"isCron":true,"cronFor":"chat"}`)
+	g.thread("alone", "⏰ Cron: Backup", `{"isCron":true}`)
+	g.thread("broke", "⏰ Cron: Prices", `{"isCron":true,"cronFor":"chat"}`)
+	for _, id := range []string{"run", "chat", "alone"} {
+		g.says(id, id+"-a", "assistant", "26 versions today.", 0)
+		g.event(`{"type":"generation_completed","data":{"threadId":"` + id + `","assistantMessageId":"` + id + `-a"}}`)
+	}
+	g.event(`{"type":"generation_error","data":{"threadId":"broke","error":{"message":"No credit left"}}}`)
+	g.until("three rows", func() bool { return strings.Count(g.rows(), "\n") == 2 })
+	rows := g.rows()
+	for _, want := range []string{"alma:chat reply", "alma:alone reply", "alma:broke failed"} {
+		if !strings.Contains(rows, want) {
+			t.Fatalf("no %q in\n%s", want, rows)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if rows := g.rows(); strings.Contains(rows, "alma:run ") {
+		t.Fatalf("the run has a row of its own:\n%s", rows)
+	}
+}
+
 // Later is the chat's own; news since brings it back.
 func TestInboxLater(t *testing.T) {
 	g := newInboxRig(t)
@@ -775,6 +802,12 @@ func TestInboxDetail(t *testing.T) {
 	if o.Val("you") != "Book it" || o.Val("says") != "Booked." {
 		t.Fatal(jsonx.MarshalString(o))
 	}
+	// What it said before its tools and after them are paragraphs, as far
+	// apart as the reply's own; an empty text in between adds nothing.
+	crThread(t, g.db, "t2", false, user("Sum up the day"), `{"role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"Let me look."},{"type":"tool-Bash","state":"output-available"},{"type":"text","text":"\n"},{"type":"tool-Bash","state":"output-available"},{"type":"text","text":"Happy new year!\n\nNothing is open."}]}`)
+	if o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t2", "", 200); o.Val("says") != "Let me look.\n\nHappy new year!\n\nNothing is open." {
+		t.Fatal(jsonx.MarshalString(o))
+	}
 	routetest.Want(t, g.reg, "GET", "/api/inbox/item?key=", "", 400)
 	if you, says := lastExchange([]lead.Message{{Role: "user", Text: "a"}, {Role: "assistant", Text: "b"}, {Role: "user", Text: "c"}}); you != "c" || says != "" {
 		t.Fatal(you, says)
@@ -887,5 +920,20 @@ func TestInboxSocket(t *testing.T) {
 	g.ask(asking, "t1")
 	if d := next(); d.Val("decide") != 1.0 {
 		t.Fatal(jsonx.MarshalString(d))
+	}
+}
+
+// A row has room for a line and draws no Markdown: a reply is told in plain
+// words.
+func TestInboxReplyInPlainWords(t *testing.T) {
+	g := newInboxRig(t)
+	g.thread("t1", "Trip", "{}")
+	g.says("t1", "m1", "assistant", "**In short**:\n- **Booked** the `a_b` train\n- see [the plan](file:///x)\n\nMore.", 0)
+	if err := g.b.replied(context.Background(), g.db, "t1", "m1", "", time.Now().UnixMilli()-5); err != nil {
+		t.Fatal(err)
+	}
+	g.want("review alma:t1 reply")
+	if got := g.first().Val("preview"); got != "In short: Booked the a_b train · see the plan" {
+		t.Fatalf("%q", got)
 	}
 }

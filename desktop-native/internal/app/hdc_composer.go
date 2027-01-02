@@ -678,12 +678,14 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if dark {
 			bg = p.Foreground.Alpha(.04)
 		}
-		ring := float32(.5)
-		lift := float32(.04)
+		// The hairline Alma's composer has, a shade firmer while it is typed
+		// in. Half a point of it was gone on a white chat the moment the
+		// field lost the focus (GitHub: alma-releases#1170).
+		line := p.Border
 		if focused {
-			ring, lift = 1, .06
+			line = p.Border.Mix(p.Foreground, .14)
 		}
-		card.Background(bg).Shadow(0, 0, 0, ring, p.Border).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, lift))
+		card.Background(bg).Shadow(0, 0, 0, 1, fadeColor(card, "line", line, 150*time.Millisecond))
 		w3Composer(card) // w3_retro.go: under a retro theme the field is the well, as Alma's composer
 		if dragging {
 			card.Border(1, p.Foreground.Alpha(.4)).BorderStyle(ui.BorderDashed)
@@ -979,7 +981,7 @@ func (a *App) hdcSuggestion(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *h
 	if p.Dark {
 		bg = p.Foreground.Alpha(.04)
 	}
-	b.Background(bg).Shadow(0, 0, 0, .5, p.Border)
+	b.Background(bg).Shadow(0, 0, 0, 1, p.Border)
 	if fill {
 		b.FillWidth()
 	} else {

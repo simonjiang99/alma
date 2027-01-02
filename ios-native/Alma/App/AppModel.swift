@@ -162,6 +162,7 @@ final class AppModel {
             if let parent = t.leadParentId { listedLeadParents[t.id] = parent }
             if t.isGenerating { listedGenerating.insert(t.id) }
         }
+        bots.noteChats(threads)
         syncArchiveHolds()
     }
 
@@ -554,6 +555,8 @@ final class AppModel {
         pairing = p
         loadMacPrefs()
         connect()
+        SystemPiP.shared.computerSwitched()
+        ScreenWindow.shared.computerSwitched()
     }
 
     /// Forget the Mac on screen.
@@ -566,6 +569,8 @@ final class AppModel {
     func forget(_ id: String) {
         if DemoMode.isDemo(id) { return leaveDemo() }
         let isActive = pairing?.id == id
+        SystemPiP.shared.close(computer: id)
+        ScreenWindow.shared.close(computer: id)
         // Say goodbye first: that Mac must stop pushing to a phone that no
         // longer shows its conversations. Only the connected Mac can be
         // told; another one learns when a push to this phone bounces.
@@ -2399,6 +2404,7 @@ final class AppModel {
         if case .object(let o) = threads[i].raw { next = o }
         next["metadata"] = .object(meta)
         threads[i].apply(.object(next))
+        bots.noteChat(threads[i])
     }
 
     private func applyLocalLeadStatusCascade(parentId: String, prevStatus: String, newStatus: String) {
@@ -2586,6 +2592,7 @@ final class AppModel {
         let i = threads.firstIndex { $0.id == t.id }
         let oldParent = i.flatMap { threads[$0].leadParentId }
         if let i { threads[i] = t } else { threads.insert(t, at: 0) }
+        bots.noteChat(t)
         if t.leadParentId != oldParent || t.isGenerating != listedGenerating.contains(t.id) { syncLeadParents() }
         threads.sort { $0.updatedAt > $1.updatedAt }
         if t.leadParentId != nil { pruneSuppressedLeadChildUnseen() }
@@ -3339,6 +3346,12 @@ final class AppModel {
             // the header's running-tasks list both refetch.
             personalRuns.changed(api: api)
             personalTick &+= 1
+            PersonalMain.changedElsewhere(e.data["mainThreadId"]?.string, self)
+        case "personal_topic_started":
+            // The topic changed: her conversation goes on in a new one.
+            if let from = e.data["fromThreadId"]?.string, let to = e.data["threadId"]?.string {
+                PersonalMain.follow(from: from, to: to, self)
+            }
         case "bot_state_changed", "room_state_changed":
             if e.type == "room_state_changed" { bots.handleRoomChanged(e.data) }
             bots.scheduleRefresh(api)
@@ -3722,7 +3735,7 @@ extension AppModel {
 extension AppModel {
     /// What that computer says about chats an aside does not show.
     nonisolated static let asideSkips: Set<String> = [
-        "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
+        "lead_changed", "personal_state_changed", "personal_topic_started", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
         "legion_changed", "board_changed", "board_run_changed", "workspace_created", "workspace_updated", "workspace_deleted", "relay_sign_in",
     ]
     /// An Alma without side chats is asked again after this: it updates.

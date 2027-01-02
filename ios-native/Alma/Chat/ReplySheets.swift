@@ -1,8 +1,8 @@
 // A file in a reply shows itself: its own first page as a small sheet of
-// paper, as large beside another as the two are on a desk. One file has its
-// name and what it was said to be at its side; several stand on a shelf,
-// their bottom edges level, each over its name. The computer that has the
-// file draws the page (GET /api/files-abs-face, server-go/internal/fileface);
+// paper, as large beside another as the two are on a desk. They stand on a
+// shelf, their bottom edges level, each over its name and what was said of
+// it; one file alone stands the same way. The computer that has the file
+// draws the page (GET /api/files-abs-face, server-go/internal/fileface);
 // a note's page is set here from its first lines. A file without a face (an
 // archive, a kind that computer can't draw) is a quiet line after the others
 // (ReplyRows.swift). The desktop's reply_sheets.go.
@@ -436,15 +436,14 @@ struct ReplyFiles: View {
         let files = given.filter { FileFaces.shared.isThere($0, scope: scope) }
         let sheets = Array(files.filter { FileFaces.shared.isSheet($0, scope: scope) }.prefix(Self.most))
         let lines = files.filter { file in !sheets.contains { $0.id == file.id } }
-        // What was said of a file, and large words, need a side of their own.
-        let beside = sheets.count == 1 || size.isAccessibilitySize || sheets.contains { !$0.caption.isEmpty }
         VStack(alignment: .leading, spacing: 10) {
-            if beside {
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(sheets) { cell($0, beside: true, scope: scope) }
+            if !sheets.isEmpty {
+                ReplyShelf(words: ReplyShelf.words(sheets.count, said: sheets.contains { !$0.caption.isEmpty }, large: size.isAccessibilitySize)) {
+                    ForEach(sheets) { file in
+                        SentFileCard(file: file, look: .sheet)
+                            .layoutValue(key: SheetShape.self, value: Self.ratio(file, scope: scope))
+                    }
                 }
-            } else if !sheets.isEmpty {
-                ReplyShelf { ForEach(sheets) { cell($0, beside: false, scope: scope) } }
             }
             if !lines.isEmpty {
                 ReplyRows(lines) { file in
@@ -472,11 +471,6 @@ struct ReplyFiles: View {
                 }
             }
         }
-    }
-
-    private func cell(_ file: ReplyFile, beside: Bool, scope: String?) -> some View {
-        SentFileCard(file: file, look: .sheet(beside: beside))
-            .layoutValue(key: SheetShape.self, value: Self.ratio(file, scope: scope))
     }
 
     /// Its shape, or its kind's until its page is here, so that what is under
@@ -515,6 +509,15 @@ struct ReplyShelf: Layout {
     static let narrowest: CGFloat = 76
     static let under: CGFloat = 8
 
+    /// The room each file's words have at least: a sheet's own width is
+    /// enough for a name, not for what was said of it. One file, and large
+    /// words, have the whole shelf.
+    static func words(_ count: Int, said: Bool, large: Bool) -> CGFloat {
+        count == 1 || large ? .infinity : said ? 160 : narrowest
+    }
+
+    var words = narrowest
+
     struct Plan {
         var tall: CGFloat = 0
         var cells: [CGRect] = []
@@ -522,14 +525,14 @@ struct ReplyShelf: Layout {
     }
 
     /// How tall a page stands on a shelf `width` wide, and the rows.
-    static func rows(_ ratios: [CGFloat], width: CGFloat) -> (tall: CGFloat, gap: CGFloat, rows: [[Int]]) {
+    static func rows(_ ratios: [CGFloat], width: CGFloat, words: CGFloat = narrowest) -> (tall: CGFloat, gap: CGFloat, rows: [[Int]]) {
         var best: (tall: CGFloat, gap: CGFloat, rows: [[Int]])?
         for tall in stride(from: tallest, through: lowest, by: -4) {
             let gap: CGFloat = tall > 124 ? 20 : 16
             var rows: [[Int]] = [[]]
             var x: CGFloat = 0
             for (i, ratio) in ratios.enumerated() {
-                let w = cell(ratio, tall: tall)
+                let w = min(cell(ratio, tall: tall, words: words), width)
                 if x > 0, x + gap + w > width + 0.5 {
                     rows.append([])
                     x = 0
@@ -543,12 +546,14 @@ struct ReplyShelf: Layout {
         return best ?? (tallest, 20, [])
     }
 
-    static func cell(_ ratio: CGFloat, tall: CGFloat) -> CGFloat { max(SheetShape.fit(ratio, tall: tall).width, narrowest) }
+    static func cell(_ ratio: CGFloat, tall: CGFloat, words: CGFloat = narrowest) -> CGFloat {
+        max(SheetShape.fit(ratio, tall: tall).width, words)
+    }
 
     private func plan(_ width: CGFloat?, _ subviews: Subviews) -> Plan {
         let width = width.map { $0.isFinite && $0 > 0 ? $0 : 361 } ?? 361
         let ratios = subviews.map { $0[SheetShape.self] }
-        let (tall, gap, rows) = Self.rows(ratios, width: width)
+        let (tall, gap, rows) = Self.rows(ratios, width: width, words: words)
         var plan = Plan(tall: tall, cells: Array(repeating: .zero, count: subviews.count))
         for (n, row) in rows.enumerated() {
             if n > 0 { plan.height += 20 }
@@ -556,7 +561,7 @@ struct ReplyShelf: Layout {
             var x: CGFloat = 0, low: CGFloat = 0
             for i in row {
                 let sheet = SheetShape.fit(ratios[i], tall: tall)
-                let w = min(Self.cell(ratios[i], tall: tall), width)
+                let w = min(Self.cell(ratios[i], tall: tall, words: words), width)
                 let h = subviews[i].sizeThatFits(ProposedViewSize(width: w, height: tall)).height
                 plan.cells[i] = CGRect(x: x, y: plan.height + stand - sheet.height, width: w, height: h)
                 low = max(low, stand - sheet.height + h)
@@ -581,8 +586,9 @@ struct ReplyShelf: Layout {
     }
 }
 
-/// A sheet over its name. The height offered is how tall a page stands on
-/// this shelf (ReplyShelf), not how much room there is.
+/// A sheet over its words, no wider than the two are: a finger on the empty
+/// page next to them opens nothing. The height offered is how tall a page
+/// stands on this shelf (ReplyShelf), not how much room there is.
 private struct SheetCell: Layout {
     let ratio: CGFloat
 
@@ -593,9 +599,12 @@ private struct SheetCell: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let sheet = sheet(proposal)
-        let width = proposal.width ?? max(sheet.width, ReplyShelf.narrowest)
-        let words = subviews.count > 1 ? subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height : 0
-        return CGSize(width: width, height: sheet.height + ReplyShelf.under + words)
+        let words = subviews.count > 1 ? subviews[1].sizeThatFits(ProposedViewSize(width: room(proposal, sheet), height: nil)) : .zero
+        return CGSize(width: max(sheet.width, words.width), height: sheet.height + ReplyShelf.under + words.height)
+    }
+
+    private func room(_ proposal: ProposedViewSize, _ sheet: CGSize) -> CGFloat {
+        proposal.width ?? max(sheet.width, ReplyShelf.narrowest)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -603,14 +612,13 @@ private struct SheetCell: Layout {
         subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(sheet))
         guard subviews.count > 1 else { return }
         subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + sheet.height + ReplyShelf.under),
-                          proposal: ProposedViewSize(width: bounds.width, height: nil))
+                          proposal: ProposedViewSize(width: max(bounds.width, room(proposal, sheet)), height: nil))
     }
 }
 
-/// A file as its sheet, with its name under it or at its side.
+/// A file as its sheet, with its name and what was said of it under it.
 struct SheetLabel: View {
     let file: ReplyFile
-    let beside: Bool
     var loading = false
     /// How far the file has come, in place of its kind and size.
     var note: String?
@@ -623,48 +631,30 @@ struct SheetLabel: View {
         let scope = FileFaces.scope(app, on: computer)
         let ratio = ReplyFiles.ratio(file, scope: scope)
         let face = file.path.map { FileFaces.shared.face($0, scope: scope) }
-        if beside {
-            let sheet = SheetShape.fit(ratio, tall: 124)
-            HStack(alignment: .top, spacing: 14) {
-                paper(face).frame(width: sheet.width, height: sheet.height)
-                VStack(alignment: .leading, spacing: 3) {
-                    name(.subheadline, lines: 3)
-                    meta(face)
-                    if !file.caption.isEmpty {
-                        Text(file.caption)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.Text.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 3)
-                    }
+        SheetCell(ratio: ratio) {
+            paper(face)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(file.shown)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                meta(face)
+                if !file.caption.isEmpty {
+                    Text(file.caption)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
                 }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, minHeight: sheet.height, alignment: .bottomLeading)
             }
-            .contentShape(Rectangle())
-        } else {
-            SheetCell(ratio: ratio) {
-                paper(face)
-                VStack(alignment: .leading, spacing: 1) {
-                    name(.footnote, lines: 3)
-                    meta(face)
-                }
-                .multilineTextAlignment(.leading)
-            }
-            .contentShape(Rectangle())
+            .multilineTextAlignment(.leading)
         }
+        .contentShape(Rectangle())
     }
 
     private func paper(_ face: FileFace?) -> some View {
         SheetPaper(face: face, kind: file.kind, loading: loading).zoomSource(file.id, in: zoom)
-    }
-
-    private func name(_ font: Font, lines: Int) -> some View {
-        Text(file.shown)
-            .font(font.weight(.medium))
-            .foregroundStyle(Theme.Text.primary)
-            .lineLimit(lines)
-            .truncationMode(.middle)
     }
 
     private func meta(_ face: FileFace?) -> some View {

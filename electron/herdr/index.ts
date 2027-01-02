@@ -3739,7 +3739,9 @@ export class HerdrService {
      */
     async searchChats(query: string, limit = 60): Promise<ChatContentHit[]> {
         const panes = ((this.hub.currentSnapshot() as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => p.agent && !this.remoteAddress(p.pane_id));
+        // Those with a message that holds every word, then those with the words apart.
         const hits: ChatContentHit[] = [];
+        const apart: ChatContentHit[] = [];
         const paths = new Set<string>();
         for (const p of panes) {
             const found = this.transcriptFor(p.pane_id);
@@ -3751,13 +3753,13 @@ export class HerdrService {
                 continue;
             }
             paths.add(found.transcript.path);
-            const snippet = this.chatText.find(found.transcript.path, stat.mtimeMs, stat.size, () => found.transcript.readBefore(-1, 300).items, query);
-            if (snippet) hits.push({ pane: p.pane_id, snippet });
+            const said = this.chatText.find(found.transcript.path, stat.mtimeMs, stat.size, () => found.transcript.readBefore(-1, 300).items, query);
+            if (said) (said.apart ? apart : hits).push({ pane: p.pane_id, ...said });
             if (hits.length >= limit) break;
             await new Promise(resolve => setImmediate(resolve));
         }
         if (hits.length < limit) this.chatText.keep(paths);
-        return hits;
+        return [...hits, ...apart].slice(0, limit);
     }
 
     /** Tells every client how many chats are archived. */
@@ -6251,7 +6253,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const agent = str(b.agent);
         if (agent && !(HERDR_AGENT_KINDS as readonly string[]).includes(agent)) {
-            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy' } });
+            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok, codebuddy or dim' } });
         }
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });

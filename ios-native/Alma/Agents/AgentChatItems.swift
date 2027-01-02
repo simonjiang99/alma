@@ -435,7 +435,7 @@ private struct StepThought: View {
                 // sibling intercepts taps aimed at a compact button directly above it.
                 .zIndex(1)
                 if open {
-                    LiveThinking(text: trimmed, live: live, look: .init(font: .footnote, italic: true))
+                    LiveThinking(text: trimmed, live: live, look: .init(small: true))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -895,7 +895,7 @@ private struct ThinkingView: View {
             .buttonStyle(.plain)
             .zIndex(1)
             if open {
-                LiveThinking(text: text, look: .init(font: .footnote, italic: true))
+                LiveThinking(text: text, look: .init(small: true))
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
                     .contentShape(Rectangle())

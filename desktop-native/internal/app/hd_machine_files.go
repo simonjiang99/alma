@@ -213,12 +213,23 @@ type hdMachRow struct {
 }
 
 // hdMachFiles is the dock's body for a pane on another machine: its
-// folder's tree beside the file picked, on the Files tab; the other tabs
-// need this computer's workspace and say so.
+// folder's tree beside the file picked, on the Files tab, the chat's own
+// writes on the Changes tab and the folder's git on the Commit tab; the other
+// tabs need this computer's workspace and say so.
 func (a *App) hdMachFiles(c *ui.Context, p *theme.Palette, s *artState) {
 	m := s.hdMach
-	if s.tab != artTabFiles {
-		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineFilesOnly", "For a chat on {{machine}}, only its files can be shown here.", "machine", m.machine))
+	switch {
+	case s.tab == artTabDiff:
+		a.artChangesTab(c, p, s)
+		return
+	case s.tab == artTabCommit && s.gitp.noRoute && s.gitp.ws == s.gitWS():
+		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineGitOld", "Update Alma on the computer that connects to {{machine}} to see its commits here.", "machine", m.machine))
+		return
+	case s.tab == artTabCommit:
+		a.artCommitTabSafe(c, p, s)
+		return
+	case s.tab != artTabFiles:
+		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineFilesOnly", "For a chat on {{machine}}, only its files and changes can be shown here.", "machine", m.machine))
 		return
 	}
 	if s.files.pending != "" {

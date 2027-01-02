@@ -34,6 +34,18 @@ final class ReplySheetsTests: XCTestCase {
         XCTAssertEqual(ReplyShelf.rows([FileFaces.a4, FileFaces.a4, FileFaces.a4], width: 361).rows.count, 1, "three pages stand in one row on a phone")
     }
 
+    /// What was said of a file has room under its sheet.
+    func testWordsHaveRoomUnderTheSheet() {
+        func rows(_ n: Int, _ width: CGFloat, said: Bool = false, large: Bool = false) -> [[Int]] {
+            ReplyShelf.rows(Array(repeating: FileFaces.a4, count: n), width: width, words: ReplyShelf.words(n, said: said, large: large)).rows
+        }
+        XCTAssertEqual(rows(1, 361), [[0]])
+        XCTAssertEqual(rows(3, 361, said: true), [[0, 1], [2]], "two with a caption stand side by side on a phone")
+        XCTAssertEqual(rows(2, 288, said: true), [[0], [1]])
+        XCTAssertEqual(rows(2, 361, large: true), [[0], [1]], "large words have a row each")
+        XCTAssertEqual(ReplyShelf.rows([FileFaces.a4], width: 361, words: .infinity).tall, ReplyShelf.tallest)
+    }
+
     // MARK: a note's page
 
     func testANotesFirstLines() {
@@ -134,7 +146,7 @@ final class ReplySheetsTests: XCTestCase {
                 let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
                 let w = UIWindow(windowScene: scene)
                 w.overrideUserInterfaceStyle = style
-                w.frame = CGRect(x: 0, y: 0, width: width, height: size == .large ? 1150 : 2700)
+                w.frame = CGRect(x: 0, y: 0, width: width, height: size == .large ? 1400 : 2700)
                 w.rootViewController = UIHostingController(rootView: VStack(alignment: .leading, spacing: 18) {
                     ForEach(items) { AgentChatItemView(item: $0) }
                     ReplyFiles(files: [ReplyFile(name: "notes.md", route: "/x", path: "/Users/me/Desktop/notes.md", caption: "这一版的更新说明，中英各一份")])

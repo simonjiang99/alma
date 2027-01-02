@@ -293,6 +293,7 @@
 "Install an iOS runtime in Xcode, or create an emulator in Android Studio on the computer. Other Android emulators don't show here yet." = "컴퓨터의 Xcode에서 iOS 런타임을 설치하거나 Android Studio에서 에뮬레이터를 만드세요. 다른 Android 에뮬레이터는 아직 여기에 표시되지 않아요.";
 "Installing Herdr Core…" = "Herdr Core 설치 중…";
 "Interrupted" = "중단됨";
+"Reply interrupted" = "답변이 중단됐어요";
 "It's removed from this chat on your computer too. This can't be undone." = "컴퓨터의 이 채팅에서도 제거돼요. 되돌릴 수 없어요.";
 "Keep Safe Mode" = "안전 모드 유지";
 "Keep on Main List" = "메인 목록에 유지";
@@ -353,6 +354,7 @@
 "New Terminal" = "새 터미널";
 "New Workspace" = "새 워크스페이스";
 "Next" = "다음";
+"Next question" = "다음 질문";
 "No Simulators" = "시뮬레이터 없음";
 "No Subagents" = "Subagent 없음";
 "No Windows" = "창 없음";
@@ -485,6 +487,10 @@
 "Replying to yourself" = "나에게 답장 중";
 "Report" = "보고서";
 "Report results to the chat" = "결과를 채팅에 보고";
+"Start a new chat when the topic changes" = "주제가 바뀌면 새 채팅 시작";
+"The earlier chat goes to Past Chats." = "이전 채팅은 '지난 채팅'으로 이동합니다.";
+"New topic, new chat" = "주제가 바뀌어 새 채팅에서 이어갑니다";
+"Earlier chat" = "이전 채팅";
 "Resize list" = "목록 크기 조절";
 "Restart %@" = "%@ 재시작";
 "Restart & Continue" = "재시작하고 계속하기";
@@ -818,6 +824,7 @@
 "Download the %@ model in Settings → Voice Input." = "설정 → 음성 입력에서 %@ 모델을 다운로드하세요.";
 "Add your Doubao keys in Settings → Voice Input." = "설정 → 음성 입력에서 Doubao 키를 추가하세요.";
 "Dictation didn't start. Try again." = "받아쓰기가 시작되지 않았어요. 다시 시도해 주세요.";
+"Dictation stopped when you left Alma." = "Alma에서 나가 받아쓰기가 중지되었어요.";
 "Speech recognition can't take this audio." = "음성 인식에서 이 오디오를 처리할 수 없어요.";
 "The microphone is busy with a call or another app." = "통화나 다른 앱이 마이크를 사용하고 있어요.";
 "No microphone input." = "마이크 입력이 없어요.";
@@ -825,6 +832,12 @@
 "Finishing…" = "마무리하는 중…";
 "No display" = "디스플레이 없음";
 "Copied from the computer" = "컴퓨터에서 복사했어요";
+"Picture in Picture" = "화면 속 화면";
+"Showing in Picture in Picture" = "화면 속 화면에 표시 중";
+"Picture in Picture could not start" = "화면 속 화면을 시작하지 못했어요";
+"Showing in its own window" = "별도 창에 표시 중";
+"The window could not open" = "창을 열지 못했어요";
+"Alma is open in another window" = "Alma가 다른 창에 열려 있어요";
 "Unlocking…" = "잠금 해제 중…";
 "Enter its login password to unlock it." = "잠금을 해제하려면 컴퓨터의 로그인 비밀번호를 입력하세요.";
 "Forward Delete" = "앞으로 삭제";
@@ -1212,6 +1225,7 @@
 "Go to Chat…" = "채팅으로 이동…";
 "Search Chats" = "채팅 검색";
 "New Chat" = "새 채팅";
+"New Topic" = "새 주제";
 "Error ID: %@" = "오류 ID: %@";
 "Inbox" = "Inbox";
 "To Do" = "할 일";
@@ -1607,6 +1621,7 @@
 "This agent's folder isn't on the computer." = "이 에이전트의 폴더가 컴퓨터에 없어요.";
 "Not a git repository" = "git 저장소가 아니에요";
 "Couldn't read git" = "Git 정보를 읽지 못했어요";
+"Update Alma on the computer that connects to %@ to see its git here." = "여기서 Git을 보려면 %@에 연결하는 컴퓨터의 Alma를 업데이트하세요.";
 "Discard changes to %@?" = "%@의 변경 사항을 버릴까요?";
 "Discard Changes" = "변경 사항 버리기";
 "The file will be deleted. This can't be undone." = "파일이 삭제돼요. 되돌릴 수 없어요.";
@@ -1760,6 +1775,7 @@
 "lead.handoff.menu" = "다른 에이전트로 넘기기…";
 "lead.handoff.go" = "이 에이전트로 넘기기";
 "lead.handoff.unavailable" = "여기에서는 다른 에이전트로 넘길 수 없어요";
+"lead.handoff.to" = "넘길 곳";
 "lead.handoff.agent" = "에이전트";
 "lead.handoff.computer" = "컴퓨터";
 "lead.handoff.note" = "다음 에이전트에게 남길 메모";
@@ -2388,6 +2404,7 @@
 "Couldn't start a new chat" = "새 채팅을 시작하지 못했어요";
 "Start over with this bot in a new chat; this one is archived" = "이 봇과 새 채팅으로 다시 시작해요. 지금 채팅은 아카이브돼요";
 "Update Alma on your computer to start a new chat with a bot." = "봇과 새 채팅을 시작하려면 컴퓨터의 Alma를 업데이트하세요.";
+"Update Alma on your computer to open several chats with a bot." = "봇과 여러 채팅을 열려면 컴퓨터의 Alma를 업데이트하세요.";
 "Providers" = "Provider";
 "%lld models" = "모델 %lld개";
 "Provider" = "Provider";
@@ -2479,7 +2496,11 @@
 "Add It Again" = "다시 추가";
 "Reload the extension once" = "확장 프로그램을 한 번 새로 고치세요";
 "Press the reload button on Alma's card. After that it updates by itself." = "Alma 카드의 새로 고침 버튼을 누르세요. 그다음부터는 자동으로 업데이트돼요.";
-"Open this chat in Alma on your computer: the steps and the folder are there." = "컴퓨터의 Alma에서 이 채팅을 여세요. 단계와 폴더가 거기에 있어요.";
+"Open this chat in Alma on your computer and add it there." = "컴퓨터의 Alma에서 이 채팅을 열고 거기에서 추가하세요.";
+"Add to %@" = "%@에 추가";
+"Add by Hand" = "직접 추가";
+"Web Store" = "웹 스토어";
+"Add Alma Browser on the page that opened on your computer" = "컴퓨터에 열린 페이지에서 Alma Browser를 추가하세요";
 "Coding agents" = "코딩 에이전트";
 "Not installed" = "설치되지 않음";
 "Update" = "업데이트";

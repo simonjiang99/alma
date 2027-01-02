@@ -130,6 +130,7 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 		MainThreadID:  s.mainThreadForBots,
 		NewDMThread:   s.newBotChat,
 		PastDMThreads: s.pastBotChats,
+		OpenChat:      s.openBotChat,
 		ConsultBot: func(ctx context.Context, target *bots.BotProfile, question, callerLabel string) (string, error) {
 			return s.consultBot(ctx, gen, target, question, callerLabel)
 		},

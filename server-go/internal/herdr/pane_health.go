@@ -734,6 +734,11 @@ func looksLikeAnyShellPrompt(screen string) bool {
 	return reWinShellPrompt.MatchString(line)
 }
 
+// EndsAtWinShell is whether screen ends at PowerShell's or cmd's prompt.
+func EndsAtWinShell(screen string) bool {
+	return reWinShellPrompt.MatchString(jsTrim(lastLine(stripHealthAnsi(screen))))
+}
+
 // IsBareShellScreen reports whether screen ends at a bare shell prompt (such as
 // ">", "❯", "PS C:\...>", "user@host ~ % ") with no agent composer, footer,
 // picker, or permission/question dialog on screen. Used to clear stale

@@ -516,6 +516,9 @@ func (p *packer) stage() error {
 	}
 	optional("electron/skills/bundled", "bundled-skills")
 	optional("bin/alma", "cli/alma")
+	if err := p.almaExeStage(rs); err != nil { // gs1_goserver.go
+		return err
+	}
 	optional("bin/tui.mjs", "cli/tui.mjs")
 	optional("bin/alma-computer-use-mcp.mjs", "cli/alma-computer-use-mcp.mjs")
 	optional("electron/tts", "tts")

@@ -264,6 +264,9 @@ extension AgentKind {
 extension EnvironmentValues {
     /// A page is pushed over this list in its stack (PM-382).
     @Entry var agentsListCovered = false
+    /// The bar will stand down the right edge beside this page (iPhone Duo's
+    /// outer display): said by whoever puts it there, before its own look.
+    @Entry var railAhead = false
 }
 
 @MainActor
@@ -506,7 +509,7 @@ struct AgentsHomeView: View {
     /// Bumped by ⌘K or / to put the keyboard in the search field.
     @State private var searchFocus = 0
     /// What the chats' own words matched: pane → the words around it.
-    @State private var contentHits: [String: String] = [:]
+    @State private var contentHits: [String: AgentSearch.Said] = [:]
     /// True while async remote content search is debouncing or awaiting the Mac,
     /// preventing vacuous "No Results" flashes mid-search.
     @State private var contentSearching = false
@@ -584,7 +587,12 @@ struct AgentsHomeView: View {
     /// iPhone Duo's outer display stands the bar up along the right edge.
     /// The buttons go down the side and leave the top strip empty, so the
     /// title goes back up there instead of heading the list.
-    @State private var rail = false
+    private var rail: Bool { railSeen ?? railAhead }
+    /// As RailProbe saw it: nil until it has looked, a turn after the page is
+    /// on screen. Starting from "no rail" drew the sidebar's layout first, on
+    /// every switch to herdr's tab, and then moved the whole list.
+    @State private var railSeen: Bool?
+    @Environment(\.railAhead) private var railAhead
     private var heading: Bool { sidebarSelection != nil && !rail }
     /// Over Alma's home on a phone the bar is hidden and the header is the
     /// page's own, as on the chats list it was pushed from (HeaderInPage).
@@ -933,7 +941,7 @@ struct AgentsHomeView: View {
             ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
         }
         .background {
-            RailProbe(rail: $rail)
+            RailProbe(rail: Binding(get: { rail }, set: { railSeen = $0 }))
             // Whether the computer shown has boards, for the Boards row and
             // the menu's.
             if workspaceID == nil, active {
@@ -1296,16 +1304,20 @@ struct AgentsHomeView: View {
         let nest = swarmNest(snapshot)
         let shownOrder = order.filter { ids.contains($0.workspaceID) }
         // What the chats said, by tab: the pane that said it opens.
-        var said: [String: (pane: String, snippet: String)] = [:]
-        for (pane, snippet) in contentHits {
-            if let p = snapshot.pane(pane), said[p.tabID] == nil { said[p.tabID] = (pane, snippet) }
+        var said: [String: (pane: String, snippet: String, apart: Bool)] = [:]
+        for (pane, hit) in contentHits {
+            if let p = snapshot.pane(pane), said[p.tabID].map({ $0.apart && !hit.apart }) ?? true { said[p.tabID] = (pane, hit.snippet, hit.apart) }
         }
         var out = AgentSearch.filter(shownOrder, query: query, in: snapshot) { agents?.pr(for: $0, in: snapshot)?.target.pr }
             .map { SearchHit(tab: $0, route: routes[$0.id], snippet: said[$0.id]?.snippet) }
-        // Then the chats found only by their words, in the list's order.
+        // Then the chats found only by their words, in the list's order:
+        // those with one message that holds them all, then the others.
         var seen = Set(out.map(\.tab.id))
-        for tab in shownOrder where said[tab.id] != nil && seen.insert(tab.id).inserted {
-            out.append(SearchHit(tab: tab, route: routes[tab.id] ?? said[tab.id].map { AgentRoute.pane($0.pane) }, snippet: said[tab.id]?.snippet))
+        for apart in [false, true] {
+            for tab in shownOrder {
+                guard let hit = said[tab.id], hit.apart == apart, seen.insert(tab.id).inserted else { continue }
+                out.append(SearchHit(tab: tab, route: routes[tab.id] ?? AgentRoute.pane(hit.pane), snippet: hit.snippet))
+            }
         }
         // A swarm's worker found is its coordinator's chat, where the
         // worker is listed; the hit opens the worker's own pane.
@@ -5054,6 +5066,7 @@ struct LaterChoice {
 /// bottom of the list for a few seconds.
 struct UndoToast: View {
     let text: String
+    var label: LocalizedStringKey = "Undo"
     let undo: (() -> Void)?
 
     var body: some View {
@@ -5063,7 +5076,7 @@ struct UndoToast: View {
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             if let undo {
-                Button("Undo", action: undo)
+                Button(label, action: undo)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .buttonStyle(.pressable)

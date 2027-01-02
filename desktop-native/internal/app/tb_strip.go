@@ -234,6 +234,7 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 	}
 	pers := a.persThread(t.ID)
 	bot := a.botTitled(t.ID)          // its face and name alone, as a messenger's header
+	topicOf := a.botTopicFor(t.ID)    // the bot whose topic it is
 	room := a.botRoomFor(t.ID) != nil // so is a room: its project is where the bots work, not where it is
 	row := ui.Row(c.Key("cv-crumb")).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6)
 	qq2006TabStyle(row)
@@ -241,7 +242,9 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 		if qq2006On() {
 			ui.Image(c, qqSprites().buddy).Size(14, 14).Shrink(0)
 		}
-		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && !room && proj {
+		if topicOf != nil && proj { // a bot's topic: the bot, then the topic
+			a.cvCrumbBot(c, p, topicOf) // bots_topics.go
+		} else if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && !room && proj {
 			name := sbWsName(ws)
 			label := sbShowInProjectLabel()
 			b := ui.ButtonBase(c.Key("cv-crumb-proj")).Shrink(1).MinWidth(0).MaxWidth(cvCrumbProj).Label(name).Description(label).

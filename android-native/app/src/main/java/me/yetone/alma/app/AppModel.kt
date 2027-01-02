@@ -93,7 +93,7 @@ class AppModel private constructor(
         const val SIDE_ANSWER_STAYS_MS = 300_000L
         /** What a computer says about chats an aside does not show. */
         val ASIDE_SKIPS = setOf(
-            "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
+            "lead_changed", "personal_state_changed", "personal_topic_started", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
             "legion_changed", "board_changed", "board_run_changed", "card_share_updated", "workspace_created", "workspace_updated", "workspace_deleted", "relay_sign_in",
         )
         /** A drop this soon after coming to the foreground is expected. */
@@ -202,7 +202,13 @@ class AppModel private constructor(
 
     var settings by mutableStateOf(AppSettings.from(null)); private set
     var models by mutableStateOf<List<ModelInfo>>(emptyList()); private set
-    var threads by mutableStateOf<List<ChatThread>>(emptyList()); private set
+    private var threadsState by mutableStateOf<List<ChatThread>>(emptyList())
+    var threads: List<ChatThread>
+        get() = threadsState
+        private set(list) {
+            threadsState = list
+            bots.noteChats(list) // which bot each is with
+        }
     var generatingIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Alma thread IDs with an active background subagent run still streaming. */
     var subagentWorkingIds by mutableStateOf<Set<String>>(emptySet()); private set
@@ -3351,7 +3357,16 @@ class AppModel private constructor(
                 me.yetone.alma.chat.ToolGroupSummaryStore.applyJson(e.data["segmentKey"]?.string, e.data["summaries"])
             }
             // A run started, moved on, finished or is waiting: the chips refetch.
-            "personal_state_changed" -> personalRuns.changed(api)
+            "personal_state_changed" -> {
+                personalRuns.changed(api)
+                me.yetone.alma.personal.AlmaMain.changedElsewhere(this, e.data["mainThreadId"]?.string)
+            }
+            // The topic changed: her conversation goes on in a new one.
+            "personal_topic_started" -> {
+                val from = e.data["fromThreadId"]?.string
+                val to = e.data["threadId"]?.string
+                if (from != null && to != null) me.yetone.alma.personal.AlmaMain.follow(this, from, to)
+            }
             "bot_state_changed", "room_state_changed" -> {
                 if (e.type == "room_state_changed") bots.handleRoomChanged(e.data)
                 bots.scheduleRefresh(api)

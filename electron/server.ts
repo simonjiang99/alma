@@ -297,6 +297,7 @@ import {
     parseProjectConfig,
 } from './projectCard';
 import { additionalPathsForWorkspacePath, registerProjectFolderRoutes } from './projectFolders';
+import { findSameFolder } from './sameFolder';
 import { consultDigestForDraft, emptyAnswerError, registerProjectCardConsultRoutes, resolveConsultModel } from './projectCardConsult';
 import { registerEmailGoBridge, registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
@@ -27540,7 +27541,7 @@ Do NOT include any explanation, just output the title directly.${
         const { providerId, modelId } = parsedToolModel;
 
         // Get AI model (handles both database and plugin providers)
-        const aiModel = await getAIModelByProviderId(providerId, modelId);
+        const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
         if (!aiModel) {
             console.log('[ToolModel] Tool model provider not found, disabled, or not authenticated for memory extraction');
             return emptyResult;
@@ -39896,7 +39897,13 @@ ${memoryList}`;
 
             // Check if workspace with this path already exists (scoped to the same
             // host — an identical path locally and remotely are different projects)
-            const existing = databaseService.getWorkspaceByPath(workspacePath, remoteHostId ?? null);
+            let existing = databaseService.getWorkspaceByPath(workspacePath, remoteHostId ?? null);
+            // The same folder by another path is the same project.
+            let aliased = false;
+            if (!existing && !remoteHostId && !isTemporary) {
+                existing = findSameFolder(databaseService.getAllWorkspaces({ includeHiddenTemporary: true, includeArchived: true }), workspacePath);
+                aliased = !!existing;
+            }
             if (existing?.archivedAt) {
                 // Re-adding an archived project restores it with its threads.
                 const restored = databaseService.updateWorkspace(existing.id, { archivedAt: null, showInList: true }) ?? existing;
@@ -39911,6 +39918,11 @@ ${memoryList}`;
                 res.status(200).json(shown);
                 this.broadcastThreadSync('workspace_created', shown);
                 return;
+            }
+            if (existing && aliased) {
+                // Handed over rather than refused: a client looks a refused
+                // path up by its text, and finds nothing.
+                return res.status(200).json(existing);
             }
             if (existing) {
                 return res.status(409).json({ error: 'Workspace with this path already exists', workspace: existing });
@@ -41537,6 +41549,8 @@ ${memoryList}`;
                         usage: { purpose: 'tool', threadId: input.threadId },
                     }),
                 parseModel: parseModelString,
+                isAgentProvider: providerId => databaseService.getAllProviders().some(p => p.id === providerId && p.type === 'acp'),
+                listModels: () => this.listEnabledModelStrings(),
             });
             if (!resolved) {
                 if (!res.writableEnded) res.status(400).json({ error: PROMPT_OPTIMIZE_NO_MODEL });

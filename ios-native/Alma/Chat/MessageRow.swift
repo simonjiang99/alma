@@ -97,6 +97,26 @@ extension ChatMessage {
         }
     }
 
+    /// A row nobody is meant to read: the model's own context, the Mac's
+    /// reminders to her, a reply with nothing to say.
+    var isMachineRow: Bool {
+        if role == .system || metadata.isCompactionSummary || metadata.isCompactionIndicator { return true }
+        if isHiddenRepeat || isSilentReply { return true }
+        if role == .user, metadata.raw["personalNudge"]?.bool == true { return true }
+        // Startup recovery's envelope (RecoveryMessage.swift) is the model's,
+        // not something the user said: the "[System: The app was restarted…"
+        // text drew as the user's own bubble in a bot DM (yetone, 12-22).
+        return isRecoveryInjected
+    }
+
+    /// A failure ended this reply and the person didn't: what it says may be
+    /// half of it, or nothing but its steps. A `genfail-` row is the error
+    /// itself, so it needs no second word. Same rule as the desktop's
+    /// msgWasCut (msg_interrupted.go).
+    var wasCut: Bool {
+        role == .assistant && metadata.turnEndReason == "error" && metadata.raw["stopped"]?.bool != true && !id.hasPrefix("genfail-")
+    }
+
     /// Posted in one piece by the personal agent, not streamed by a turn.
     var isPostedWhole: Bool { role == .assistant && metadata.raw["personal"] != nil }
 
@@ -2162,9 +2182,7 @@ struct ReasoningRow: View {
             .zIndex(1)
             if expanded {
                 // Flows in at an even pace, as in the activity rail.
-                Reveal(text: Self.joined(parts.map(\.text)), streaming: streaming, fromStart: false) { shown, live, tail in
-                    LiveThinking(text: shown, live: live, tail: tail)
-                }
+                FlowingThinking(text: Self.joined(parts.map(\.text)), streaming: streaming)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
             }

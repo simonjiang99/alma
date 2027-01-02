@@ -219,5 +219,7 @@ class HerdrNeedsYouTest {
         assertTrue(AgentSessionPick.supportsMidChatSwitch("codex"))
         assertTrue(AgentSessionPick.supportsMidChatSwitch("grok"))
         assertTrue(AgentSessionPick.supportsMidChatSwitch("codebuddy"))
+        assertTrue(AgentSessionPick.supportsMidChatSwitch("dim"))
+        assertFalse(AgentSessionPick.supportsMidChatSwitch("hermes"))
     }
 }

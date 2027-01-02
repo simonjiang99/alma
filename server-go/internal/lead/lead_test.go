@@ -228,6 +228,7 @@ type fake struct {
 	leadErr      error
 	orders       string
 	summarizeFn  func(context.Context, string) (string, error)
+	herdrSaid    map[string][]Message // pane -> its chat ("hello" from the user without one)
 }
 
 func newFake() *fake { return &fake{threads: map[string]*fakeThread{}, nextID: 1} }
@@ -313,7 +314,12 @@ func (f *fake) Notice(_ context.Context, id, text string) {
 
 func (f *fake) Herdr() Herdr { return fakeHerdr{f} }
 
-func (f *fake) HerdrMessages(context.Context, string, int) ([]Message, error) {
+func (f *fake) HerdrMessages(_ context.Context, pane string, _ int) ([]Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ms, ok := f.herdrSaid[pane]; ok {
+		return append([]Message{}, ms...), nil
+	}
 	return []Message{{Role: "user", Text: "hello"}}, nil
 }
 
@@ -669,10 +675,13 @@ func TestHandoffLinksBothEnds(t *testing.T) {
 	res := must(r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"claude"},"note":"Implement step 1"}`)))
 	expectAt(t, res, map[string]any{"target.agent": "claude", "target.kind": "herdr", "target.title": "Release 2.0", "child": nil})
 	brief := str(r.f.starts()[0].Val("text"))
-	for _, w := range []string{"SUMMARY", "Implement step 1", "alma lead read alma:lead1"} {
+	for _, w := range []string{"**User:**\nPlan the release\n", "**Alma:**\nHere is the plan\n", "Implement step 1", "alma lead read alma:lead1"} {
 		if !strings.Contains(brief, w) {
 			t.Errorf("brief lacks %q:\n%s", w, brief)
 		}
+	}
+	if strings.Contains(brief, "SUMMARY") {
+		t.Errorf("all of it is there word for word, and a summary too:\n%s", brief)
 	}
 	if len(r.f.notices) != 1 || r.f.notices[0].threadID != "lead1" {
 		t.Fatalf("notices %+v", r.f.notices)
@@ -865,8 +874,8 @@ func TestReadAndTargets(t *testing.T) {
 		t.Fatalf("text %q", rd.Val("text"))
 	}
 	tg := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1"}`))
-	if got := len(at(tg, "agents").([]any)); got != 12 {
-		t.Fatalf("agents count = %d, want 12: %s", got, js(tg))
+	if got := len(at(tg, "agents").([]any)); got != 13 {
+		t.Fatalf("agents count = %d, want 13: %s", got, js(tg))
 	}
 	expectAt(t, tg, map[string]any{
 		"agents.0.id": "alma", "agents.1.id": "claude", "agents.2.id": "codex", "agents.2.installed": true,
@@ -878,6 +887,7 @@ func TestReadAndTargets(t *testing.T) {
 		"agents.9.id": "agy", "agents.9.label": "Antigravity",
 		"agents.10.id": "grok", "agents.10.label": "Grok Build",
 		"agents.11.id": "codebuddy", "agents.11.label": "CodeBuddy Code",
+		"agents.12.id": "dim", "agents.12.label": "Dim",
 		"computer": nil, "cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude",
 		"computers.0.label":       "mac1",
 		"computers.0.agents.0.id": "claude", "computers.0.agents.0.installed": true,
@@ -931,7 +941,7 @@ func TestTargetsPerComputerProbeAndAllCodingAgents(t *testing.T) {
 	})
 	// All newly added Herdr coding agents can be spawned and handed off to.
 	r.f.threads["lead1"].messages = []Message{{"user", "Ship it"}}
-	for _, ag := range []string{"omp", "amp", "opencode", "devin", "hermes", "grok", "codebuddy"} {
+	for _, ag := range []string{"omp", "amp", "opencode", "devin", "hermes", "grok", "codebuddy", "dim"} {
 		c := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"`+ag+`","title":"Task `+ag+`","brief":"do it"}`)))
 		expectAt(t, c, map[string]any{"agent": ag, "kind": "herdr"})
 		ho := must(r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"`+ag+`"},"note":"go"}`)))
@@ -1607,7 +1617,7 @@ func TestRouteErrors(t *testing.T) {
 
 func TestHandoffStopsOnCanceledContext(t *testing.T) {
 	r := newRig(t)
-	r.f.threads["lead1"].messages = []Message{{Role: "user", Text: "investigate the bug"}}
+	r.f.threads["lead1"].messages = longTalk(12)
 	ctx, cancel := context.WithCancel(r.ctx)
 	r.f.summarizeFn = func(c context.Context, _ string) (string, error) {
 		cancel()

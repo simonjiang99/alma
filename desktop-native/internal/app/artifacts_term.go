@@ -34,8 +34,9 @@ type artTermSession struct {
 	vt       *vtTerm
 	conn     *api.ArtTermConn
 	status   string
-	gen      int  // bumps on reconnect: callbacks of an old socket drop
-	hadFocus bool // the focus as of the last frame (focusReport)
+	gen      int       // bumps on reconnect: callbacks of an old socket drop
+	hadFocus bool      // the focus as of the last frame (focusReport)
+	used     time.Time // the last key, paste or click that went to the program
 
 	// output the socket brought, not yet written (socket goroutine → UI)
 	mu      sync.Mutex
@@ -464,6 +465,10 @@ func (ss *artTermSession) write(b []byte) {
 			_ = ss.conn.Input(string(ss.vt.reply))
 		}
 		ss.vt.reply = ss.vt.reply[:0]
+	}
+	if ss.vt.copied != "" {
+		termCopied(ss.vt.copied, ss.used)
+		ss.vt.copied = ""
 	}
 }
 

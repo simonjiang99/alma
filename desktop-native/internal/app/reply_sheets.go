@@ -21,18 +21,19 @@ import (
 // from their first lines, because Quick Look follows the dark mode and would
 // print them on black paper.
 //
-// One file stands with its name and what was said of it at its side, the way
-// a work hangs beside its label. Several stand on a shelf, each over its
-// label, bottom edges level. A file whose page can't be shown (an archive, an
-// installer, a computer that can't draw it) is a quiet line (reply_rows.go).
+// They stand on a shelf, bottom edges level, each over its name and what was
+// said of it; one file alone stands the same way. A file whose page can't be
+// shown (an archive, an installer, a computer that can't draw it) is a quiet
+// line (reply_rows.go).
 
 const (
 	sheetH      = 160 // the height of a page
-	sheetSmallH = 120 // and among several, each with something said of it
 	sheetMinH   = 108 // and on a shelf in a narrow window
 	sheetGap    = 24
-	sheetCellW  = 84 // the narrowest a label under a sheet gets
-	sheetMax    = 8  // more than these are lines
+	sheetCellW  = 84  // the narrowest a label under a sheet gets
+	sheetSaidW  = 200 // and when something was said of one of them
+	sheetAloneW = 440 // the widest the label of a file alone gets
+	sheetMax    = 8   // more than these are lines
 	sheetA4     = 210. / 297
 	sheetEase   = 160 * time.Millisecond
 )
@@ -274,23 +275,11 @@ func (a *App) replyFiles(c *ui.Context, p *theme.Palette, files []replyFile) {
 		lines = append(lines, f)
 	}
 	ui.Column(c).FillWidth().MinWidth(0).Gap(chatBlock).Children(func() {
-		switch {
-		case len(sheets) == 1 || said:
-			maxH := float32(sheetH)
-			if len(sheets) > 1 {
-				maxH = sheetSmallH
+		if len(sheets) > 0 {
+			alone, label := len(sheets) == 1, float32(sheetCellW)
+			if said {
+				label = sheetSaidW
 			}
-			var col float32
-			for _, s := range sheets {
-				w, _ := sheetFit(s.f, s.face, maxH)
-				col = max(col, w)
-			}
-			ui.Column(c.Key("beside")).FillWidth().Margin(sheetAir, 0, 0, 0).Gap(sheetGap).AlignItems(ui.Start).Children(func() {
-				for _, s := range sheets {
-					a.sheetCell(c.Key(s.f.path), p, s.f, s.face, maxH, col, true)
-				}
-			})
-		case len(sheets) > 1:
 			shelf := ui.Row(c.Key("shelf")).FillWidth().Margin(sheetAir, 0, 0, 0).Wrap().AlignItems(ui.Start)
 			room := shelf.Bounds().W
 			if st := a.sheets(); room > 0 {
@@ -305,12 +294,13 @@ func (a *App) replyFiles(c *ui.Context, p *theme.Palette, files []replyFile) {
 					gap = 16
 				}
 				all := gap * float32(len(sheets)-1)
+				least := all + label*float32(len(sheets))
 				for _, s := range sheets {
 					w, _ := sheetFit(s.f, s.face, maxH)
-					all += max(w, sheetCellW)
+					all += max(w, label)
 				}
-				if all <= room {
-					break
+				if all <= room || all == least {
+					break // smaller sheets wouldn't bring the labels closer
 				}
 			}
 			var row float32
@@ -320,7 +310,7 @@ func (a *App) replyFiles(c *ui.Context, p *theme.Palette, files []replyFile) {
 			}
 			shelf.Gap(gap).Children(func() {
 				for _, s := range sheets {
-					a.sheetCell(c.Key(s.f.path), p, s.f, s.face, maxH, row, false)
+					a.sheetCell(c.Key(s.f.path), p, s.f, s.face, maxH, row, label, alone)
 				}
 			})
 		}
@@ -334,9 +324,9 @@ func (a *App) replyFiles(c *ui.Context, p *theme.Palette, files []replyFile) {
 	})
 }
 
-// sheetCell is one file: its sheet, and its label at its side (room is then
-// the width sheets have there) or under it (room is the height).
-func (a *App) sheetCell(c *ui.Context, p *theme.Palette, f *replyFile, face sheetFace, maxH, room float32, beside bool) {
+// sheetCell is one file: its sheet, standing on a shelf row high, over its
+// label, at least label wide. A file alone has room for its label in full.
+func (a *App) sheetCell(c *ui.Context, p *theme.Palette, f *replyFile, face sheetFace, maxH, row, label float32, alone bool) {
 	w, h := sheetFit(f, face, maxH)
 	b := ui.ButtonBase(c).Label(f.item.label).AlignSelf(ui.Start).MaxWidthPercent(100).MinWidth(0).
 		Justify(ui.Start).AlignItems(ui.Stretch).FocusRing(false)
@@ -346,8 +336,8 @@ func (a *App) sheetCell(c *ui.Context, p *theme.Palette, f *replyFile, face shee
 	if loc != "" {
 		about = loc + " · " + about
 	}
-	if beside {
-		meta = about // a label on a shelf has no room for it
+	if alone {
+		meta = about // next to others there is no room for it
 	}
 	if f.item.caption != "" {
 		about = f.item.caption + ", " + about
@@ -362,29 +352,23 @@ func (a *App) sheetCell(c *ui.Context, p *theme.Palette, f *replyFile, face shee
 	on := b.Hovered() || a.sheets().over == f.path || b.FocusVisible() || b.FocusWithin() && !b.Focused()
 	acted := false
 	b.Children(func() {
-		if beside {
-			ui.Row(c).Gap(sheetGap - 2).AlignItems(ui.End).MinWidth(0).Children(func() {
-				ui.Row(c.Key("at")).MinWidth(room).Shrink(0).Children(func() {
-					sheetPaper(c, p, b, f, face, w, h, on)
-				})
-				ui.Column(c.Key("label")).Shrink(1).MinWidth(0).MaxWidth(440).Padding(0, 0, 1, 0).Children(func() {
-					ui.Text(c, f.name()).FontSize(13.5).LineHeight(replyLineH / 13.5).FontWeight(500).TextColor(p.Foreground).
-						MaxLines(2).Ellipsis("…").TextAlign(ui.Start).Tooltip(f.path)
-					if f.item.caption != "" {
-						ui.Text(c, f.item.caption).FontSize(replySub).LineHeight(18 / replySub).TextColor(p.MutedForeground).TextAlign(ui.Start)
-					}
-					acted = sheetMeta(c, p, b, f, meta, on, 4)
-				})
-			})
-			return
+		cell := ui.Column(c).MinWidth(0).AlignItems(ui.Start)
+		if alone {
+			cell.MaxWidth(sheetAloneW)
+		} else {
+			cell.Width(max(w, label))
 		}
-		ui.Column(c).Width(max(w, sheetCellW)).MinWidth(0).Children(func() {
-			ui.Row(c.Key("at")).Height(room).AlignItems(ui.End).Children(func() {
+		cell.Children(func() {
+			ui.Row(c.Key("at")).Height(row).AlignItems(ui.End).Children(func() {
 				sheetPaper(c, p, b, f, face, w, h, on)
 			})
 			ui.Text(c, f.name()).FontSize(12.5).LineHeight(17/12.5).FontWeight(500).TextColor(p.Foreground).
 				MaxLines(2).Ellipsis("…").TextAlign(ui.Start).Margin(10, 0, 0, 0).Tooltip(f.path)
-			acted = sheetMeta(c, p, b, f, meta, on, 1)
+			acted = sheetMeta(c, p, b, f, meta, on)
+			if f.item.caption != "" {
+				ui.Text(c, f.item.caption).FontSize(replySub).LineHeight(18/replySub).TextColor(p.MutedForeground).
+					TextAlign(ui.Start).Margin(4, 0, 0, 0)
+			}
 		})
 	})
 	if b.Clicked() && !acted {
@@ -415,8 +399,8 @@ func (f *replyFile) meta() string {
 
 // sheetMeta is the last line of a label: the kind and size, and the file's
 // own button, whose room is always there.
-func sheetMeta(c *ui.Context, p *theme.Palette, b ui.Element, f *replyFile, meta string, on bool, top float32) (acted bool) {
-	ui.Row(c.Key("meta")).Height(16).Margin(top, 0, 0, 0).Gap(4).AlignItems(ui.Center).Children(func() {
+func sheetMeta(c *ui.Context, p *theme.Palette, b ui.Element, f *replyFile, meta string, on bool) (acted bool) {
+	ui.Row(c.Key("meta")).Height(16).Margin(1, 0, 0, 0).Gap(4).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, meta).FontSize(11.5).LineHeight(16 / 11.5).TextColor(p.MutedForeground).NoWrap()
 		act := f.item.act
 		if act == nil {

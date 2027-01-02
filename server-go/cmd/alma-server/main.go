@@ -37,11 +37,13 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/debugsrv"
 	"github.com/yetone/alma/server-go/internal/gctune"
+	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/server"
 	"github.com/yetone/alma/server-go/internal/sshlogin"
 	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/winpath"
 )
 
 const defaultPort = 23001
@@ -324,6 +326,10 @@ func main() {
 	if sshlogin.Askpass() { // started by ssh, for a password
 		return
 	}
+	if herdr.StandInCurl() { // started by an installer, as its curl
+		return
+	}
+	winpath.Repair()
 	argv := os.Args[1:]
 	o := parseArgs(argv)
 	if !o.err && o.command == "build-version" {
